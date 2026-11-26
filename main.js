@@ -857,13 +857,9 @@ ipcMain.handle('log:upload', async () => {
 // ───────────────────────── Обновление самого лаунчера ─────────────────────────
 // Обновления берутся только из GitHub Releases. Репозиторий задаётся в package.json (build.publish)
 // командой: node scripts/set-repo.js владелец/репозиторий
-const GH = (() => {
-  try {
-    const g = ((require('./package.json').build || {}).publish || []).find((x) => x.provider === 'github');
-    if (g && /^[\w.-]+$/.test(g.owner || '') && /^[\w.-]+$/.test(g.repo || '') && !/^ВАШ/i.test(g.owner)) return { provider: 'github', owner: g.owner, repo: g.repo, releaseType: 'release' };
-  } catch {}
-  return null;
-})();
+// Репозиторий зашит в код: electron-builder не кладёт раздел build из package.json внутрь собранного приложения,
+// поэтому в установленной версии прочитать его оттуда нельзя. Сменить репозиторий: node scripts/set-repo.js
+const GH = { provider: 'github', owner: 'Deilgame', repo: 'Rubix-Launcher', releaseType: 'release' };
 const NO_REPO = 'Репозиторий GitHub не указан: выполни node scripts/set-repo.js владелец/репозиторий';
 let updater = null;
 let updateInfo = { status: 'idle' };
