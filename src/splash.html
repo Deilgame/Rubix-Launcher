@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'" />
+  <title>RUBIX</title>
+  <style>
+    :root { --h: 349; --accent: #ff2147; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: transparent; overflow: hidden; font-family: 'Segoe UI', Verdana, sans-serif; color: #f3eef0; user-select: none; }
+    body { padding: 14px; }
+    .card {
+      position: relative; height: 100%; border-radius: 20px; overflow: hidden; -webkit-app-region: drag;
+      background:
+        radial-gradient(120% 90% at 50% -10%, hsl(var(--h) 80% 22% / .55), transparent 62%),
+        linear-gradient(180deg, hsl(var(--h) 30% 8%), hsl(var(--h) 25% 4.5%));
+      border: 1px solid hsl(var(--h) 60% 40% / .35);
+      box-shadow: 0 18px 50px rgba(0,0,0,.6), 0 0 40px hsl(var(--h) 90% 50% / .18);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      animation: pop .45s cubic-bezier(.2,.8,.2,1) both;
+    }
+    .logo { width: 84px; height: 84px; object-fit: contain; filter: hue-rotate(calc((var(--h) - 348) * 1deg)) drop-shadow(0 6px 22px var(--accent)); animation: float 2.6s ease-in-out infinite; }
+    .name { font-size: 22px; font-weight: 700; letter-spacing: .38em; padding-left: .38em; }
+    .stage { height: 18px; font-size: 13px; color: hsl(var(--h) 15% 72%); transition: opacity .2s; }
+    .bar { width: 250px; height: 6px; border-radius: 99px; background: hsl(var(--h) 30% 100% / .08); overflow: hidden; }
+    .fill { position: relative; height: 100%; width: 8%; border-radius: inherit; background: linear-gradient(90deg, hsl(var(--h) 90% 45%), var(--accent), hsl(var(--h) 95% 68%)); transition: width .55s cubic-bezier(.3,.7,.2,1); box-shadow: 0 0 14px var(--accent); }
+    .fill::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent); transform: translateX(-100%); animation: shine 1.4s linear infinite; }
+    .ver { position: absolute; bottom: 12px; font-size: 11px; color: hsl(var(--h) 10% 52%); letter-spacing: .06em; }
+    @keyframes pop { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+    @keyframes float { 50% { transform: translateY(-4px); } }
+    @keyframes shine { to { transform: translateX(100%); } }
+    .low .logo, .low .fill::after, .low .card { animation: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <img class="logo" src="../assets/logo.png" alt="" draggable="false" />
+    <div class="name">RUBIX</div>
+    <div class="stage" id="stage">Запуск лаунчера…</div>
+    <div class="bar"><div class="fill" id="fill"></div></div>
+    <div class="ver" id="ver"></div>
+  </div>
+  <script>
+    // цвет темы приходит из лаунчера: ?c=ff2147&h=349&v=0.3.0
+    const q = new URLSearchParams(location.search);
+    const root = document.documentElement.style;
+    if (/^[0-9a-f]{6}$/i.test(q.get('c') || '')) root.setProperty('--accent', '#' + q.get('c'));
+    if (isFinite(+q.get('h'))) root.setProperty('--h', String(Math.round(+q.get('h'))));
+    if (q.get('v')) document.getElementById('ver').textContent = 'v' + q.get('v');
+    if (q.get('low') === '1') document.documentElement.classList.add('low');
+    window.setProgress = (pct, text) => {
+      document.getElementById('fill').style.width = Math.max(4, Math.min(100, pct)) + '%';
+      if (text) document.getElementById('stage').textContent = text;
+    };
+  </script>
+</body>
+</html>

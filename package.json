@@ -1,0 +1,56 @@
+{
+  "name": "rubix-launcher",
+  "version": "0.3.3",
+  "description": "RUBIX — Minecraft launcher",
+  "main": "main.js",
+  "author": "RUBIX",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win",
+    "release": "electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "minecraft-launcher-core": "^3.18.2",
+    "msmc": "^5.0.5",
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^31.7.7",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "gg.rubix.launcher",
+    "productName": "RUBIX",
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**",
+      "src/**",
+      "assets/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Rubix-Launcher-setup.exe"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Deilgame",
+        "repo": "Rubix-Launcher",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Deilgame/Rubix-Launcher.git"
+  }
+}

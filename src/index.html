@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'none'" />
+  <title>RUBIX</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar">
+      <div class="brand drag"><img src="../assets/logo.png" alt="RUBIX" /></div>
+      <nav id="nav">
+        <button class="nav-item active" data-page="home"><i data-icon="home"></i><span>Главная</span></button>
+        <button class="nav-item" data-page="content"><i data-icon="puzzle"></i><span>Контент</span></button>
+        <button class="nav-item" data-page="skins"><i data-icon="shirt"></i><span>Скины</span></button>
+        <button class="nav-item" data-page="search"><i data-icon="search"></i><span>Поиск проектов</span></button>
+        <button class="nav-item" data-page="console"><i data-icon="terminal"></i><span>Консоль</span></button>
+        <button class="nav-item" data-page="settings"><i data-icon="gear"></i><span>Настройки</span></button>
+        <button class="nav-item" data-page="about"><i data-icon="info"></i><span>О лаунчере</span></button>
+      </nav>
+      <div class="sb-dl" id="sbDl" hidden></div>
+      <button class="ver-card" id="verCard">
+        <img src="../assets/grass.png" alt="" class="ver-ico" />
+        <span class="ver-text"><small id="verKind">Версия</small><b id="verLabel">—</b></span>
+        <i data-icon="chevron"></i>
+      </button>
+    </aside>
+
+    <div class="main">
+      <header class="topbar drag">
+        <div class="spacer"></div>
+        <div id="account" class="nodrag"></div>
+        <div class="win-ctl nodrag">
+          <button data-win="minimize" aria-label="Свернуть"><i data-icon="min"></i></button>
+          <button data-win="maximize" aria-label="Развернуть"><i data-icon="max"></i></button>
+          <button data-win="close" aria-label="Закрыть"><i data-icon="close"></i></button>
+        </div>
+      </header>
+
+      <main id="pages">
+        <section class="page active" id="page-home"></section>
+        <section class="page" id="page-content"></section>
+        <section class="page" id="page-console"></section>
+        <section class="page" id="page-skins"></section>
+        <section class="page" id="page-search"></section>
+        <section class="page" id="page-settings"></section>
+        <section class="page" id="page-about"></section>
+      </main>
+    </div>
+  </div>
+  <div id="overlay"></div>
+  <div id="toasts"></div>
+  <script src="renderer.js"></script>
+</body>
+</html>
