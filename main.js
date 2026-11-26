@@ -882,7 +882,7 @@ async function manualUpdateCheck() {
     if (!r.ok) throw new Error('GitHub ответил ' + r.status);
     const tag = String((await r.json()).tag_name || '').replace(/^v/i, '');
     if (!tag) throw new Error('у релиза нет версии');
-    setUpdate(verGt(tag, app.getVersion()) ? { status: 'available', version: tag, manual: true } : { status: 'latest', version: tag, manual: true });
+    setUpdate(verGt(tag, app.getVersion()) ? { status: 'available', version: tag, current: app.getVersion(), manual: true } : { status: 'latest', version: tag, manual: true });
   } catch (e) { setUpdate({ status: 'error', error: errText(e), manual: true }); }
   finally { updChecking = false; }
   return updateInfo;
@@ -917,11 +917,15 @@ function scheduleInstall() {
 function initUpdater() {
   if (!app.isPackaged) { updateInfo = { status: 'dev' }; return; } // в режиме разработки обновлять нечего
   try { updater = require('electron-updater').autoUpdater; } catch (e) { updateInfo = { status: 'error', error: 'Не найден модуль обновлений (npm install)' }; return; }
-  updater.autoDownload = true;           // нашли обновление — сразу качаем
+  updater.autoDownload = false;          // сначала предлагаем обновиться плашкой, качаем после согласия
   updater.autoInstallOnAppQuit = true;   // если что-то пошло не так — поставится при закрытии лаунчера
   updater.allowPrerelease = false;
   updater.on('checking-for-update', () => setUpdate({ status: 'checking', error: null }));
-  updater.on('update-available', (i) => setUpdate({ status: 'downloading', version: i.version, percent: 0 }));
+  updater.on('update-available', (i) => {
+    let notes = typeof i.releaseNotes === 'string' ? i.releaseNotes : Array.isArray(i.releaseNotes) ? i.releaseNotes.map((n) => n && n.note).filter(Boolean).join('\n') : '';
+    notes = notes.replace(/<br\s*\/?>|<\/(p|li|h\d)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim().slice(0, 700);
+    setUpdate({ status: 'available', version: i.version, current: app.getVersion(), notes, percent: 0 });
+  });
   updater.on('update-not-available', () => setUpdate({ status: 'latest' }));
   updater.on('download-progress', (p) => setUpdate({ status: 'downloading', percent: Math.round(p.percent) }));
   updater.on('update-downloaded', (i) => { setUpdate({ status: 'ready', version: (i && i.version) || updateInfo.version }); scheduleInstall(); });

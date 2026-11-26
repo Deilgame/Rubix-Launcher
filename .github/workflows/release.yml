@@ -1,9 +1,10 @@
-# Сборка и публикация релиза при создании тега вида v0.2.1
+# Сборка и публикация релиза: при создании тега вида v0.3.4 или вручную (вкладка Actions → Release → Run workflow)
 name: Release
 
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write   # чтобы создать релиз и загрузить файлы

@@ -595,3 +595,28 @@ html.lowend .shadow, html.lowend .sv-shadow { display: none !important; }
 .menu .cl-t b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu .cl-t small { color: var(--muted); font-size: 11px; }
 .menu .cl-row em { flex: none; font-style: normal; color: #ffc24a; font-size: 12px; font-weight: 600; }
+
+/* Плашка обновления лаунчера */
+.upd-back { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: rgba(6,3,5,.72); backdrop-filter: blur(8px); animation: updFade .25s ease; }
+.upd-back.out { opacity: 0; transition: opacity .2s; pointer-events: none; }
+.upd-card { position: relative; width: min(440px, calc(100vw - 40px)); padding: 38px 34px 30px; text-align: center; background: var(--panel-solid); border: 1px solid rgba(var(--accent-rgb),.45); border-radius: calc(22px * var(--rk)); box-shadow: 0 30px 90px rgba(0,0,0,.65), 0 0 60px rgba(var(--accent-rgb),.22); overflow: hidden; animation: updPop .35s cubic-bezier(.2,.9,.3,1.2); }
+.upd-glow { position: absolute; left: 50%; top: -120px; width: 320px; height: 240px; transform: translateX(-50%); background: radial-gradient(closest-side, rgba(var(--accent-rgb),.55), transparent); pointer-events: none; }
+.upd-logo { position: relative; width: 64px; height: 64px; object-fit: contain; filter: drop-shadow(0 0 18px rgba(var(--accent-rgb),.7)); animation: updFloat 3.2s ease-in-out infinite; }
+.upd-tag { position: relative; margin-top: 14px; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.upd-card h2 { position: relative; margin: 6px 0 14px; font-size: 24px; font-weight: 800; }
+.upd-ver { position: relative; display: inline-flex; align-items: center; gap: 12px; padding: 7px 16px; margin-bottom: 16px; border-radius: 999px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); font-weight: 700; font-size: 14px; }
+.upd-ver b { color: var(--muted); }
+.upd-ver .new { color: #fff; background: linear-gradient(180deg, var(--accent-hi), var(--accent-2)); padding: 2px 10px; border-radius: 999px; }
+.upd-sub { position: relative; margin: 0 0 6px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.upd-notes { position: relative; margin: 0 0 6px; padding: 12px 14px; max-height: 150px; overflow: auto; text-align: left; white-space: pre-wrap; font-size: 13px; line-height: 1.5; color: var(--muted); background: rgba(255,255,255,.04); border-radius: calc(12px * var(--rk)); }
+.upd-actions { position: relative; display: flex; gap: 10px; margin-top: 20px; }
+.upd-actions .btn { flex: 1; justify-content: center; height: 44px; }
+.upd-actions .btn.primary { flex: 1.5; box-shadow: 0 8px 26px rgba(var(--accent-rgb),.4); }
+.upd-progress { position: relative; height: 8px; margin: 6px 0 10px; border-radius: 999px; background: rgba(255,255,255,.1); overflow: hidden; }
+.upd-progress i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent-2), var(--accent-hi)); transition: width .3s; }
+.upd-progress.ind i { width: 40%; animation: updInd 1.2s ease-in-out infinite; }
+.upd-pct { position: relative; font-size: 28px; font-weight: 800; margin-bottom: 8px; }
+@keyframes updFade { from { opacity: 0; } }
+@keyframes updPop { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+@keyframes updFloat { 50% { transform: translateY(-6px); } }
+@keyframes updInd { from { margin-left: -40%; } to { margin-left: 100%; } }
