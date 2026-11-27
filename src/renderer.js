@@ -190,7 +190,8 @@ const LOADER_LIST = [['vanilla', 'Vanilla'], ['fabric', 'Fabric'], ['forge', 'Fo
 const LOADER_NAME = Object.fromEntries(LOADER_LIST);
 const isLoader = (k) => k === 'fabric' || k === 'forge' || k === 'neoforge' || k === 'optifine';
 const isModLoader = (k) => k === 'fabric' || k === 'forge' || k === 'neoforge'; // под OptiFine-ядро Forge/Fabric-моды не ставятся
-const loaderSupports = (loader, mc) => loader === 'vanilla' || !S.loaders || !S.loaders[loader] || !S.loaders[loader].length || S.loaders[loader].includes(mc);
+const FORGEOF = 'forgeof'; // вкладка выбора версий: Forge + OptiFine в одной сборке
+const loaderSupports = (loader, mc) => loader === FORGEOF ? loaderSupports('forge', mc) && loaderSupports('optifine', mc) : loader === 'vanilla' || !S.loaders || !S.loaders[loader] || !S.loaders[loader].length || S.loaders[loader].includes(mc);
 const TYPES = [
   { id: 'mod', label: 'Моды', icon: 'puzzle' },
   { id: 'resourcepack', label: 'Ресурс-паки', icon: 'brush' },
@@ -436,7 +437,7 @@ async function openVersionPicker(anchor, up = true) {
   const listHtml = () => {
     const list = S.versions.filter((v) => (snaps ? v.type === 'snapshot' : v.type === 'release') && v.id.toLowerCase().includes(q) && loaderSupports(loader, v.id)).slice(0, 80);
     return `
-      ${!q && S.instances.length ? `<div class="hd">Сборки</div>${S.instances.map((i) => `<button class="it ${S.selection.kind === 'instance' && S.selection.id === i.id ? 'on' : ''}" data-v="i:${esc(i.id)}">${icon('pack')}<span>${esc(i.name)}<br><small style="color:var(--muted)">${esc(i.mc)} · ${esc(i.loader)}</small></span></button>`).join('')}<div class="sep"></div><div class="hd">Версии</div>` : ''}
+      ${!q && S.instances.length ? `<div class="hd">Сборки</div>${S.instances.map((i) => `<button class="it ${S.selection.kind === 'instance' && S.selection.id === i.id ? 'on' : ''}" data-v="i:${esc(i.id)}">${icon('pack')}<span>${esc(i.name)}<br><small style="color:var(--muted)">${esc(i.mc)} · ${esc(i.loader)}</small></span><i class="grow"></i><span class="it-info" data-info="${esc(i.id)}" title="Описание сборки" role="button">${icon('info')}</span></button>`).join('')}<div class="sep"></div><div class="hd">Версии</div>` : ''}
       ${list.map((v) => `<button class="it ${S.selection.kind !== 'instance' && S.selection.mc === v.id ? 'on' : ''}" data-v="v:${esc(v.id)}"><span>${esc(v.id)}</span></button>`).join('') || '<div class="hd">Ничего не найдено</div>'}`;
   };
   const build = () => `
@@ -444,7 +445,7 @@ async function openVersionPicker(anchor, up = true) {
         <input class="field" id="vpq" placeholder="Найти версию…" value="${esc(q)}" />
         <div class="tools">
           <div class="seg" id="vpType"><button data-t="r" class="${!snaps ? 'on' : ''}">Релизы</button><button data-t="s" class="${snaps ? 'on' : ''}">Снапшоты</button></div>
-          <div class="seg" id="vpLoader">${LOADER_LIST.map(([id, l]) => `<button data-l="${id}" class="${loader === id ? 'on' : ''}">${l}</button>`).join('')}</div>
+          <div class="vp-loaders" id="vpLoader">${[[...LOADER_LIST.slice(0, 4)], [LOADER_LIST[4], [FORGEOF, 'Forge+OptiFine']]].map((row) => `<div class="seg">${row.map(([id, l]) => `<button data-l="${id}" class="${loader === id ? 'on' : ''}">${l}</button>`).join('')}</div>`).join('')}</div>
         </div>
         <div class="list">${listHtml()}</div>
       </div>`;
@@ -452,12 +453,20 @@ async function openVersionPicker(anchor, up = true) {
     const draw = () => { $('.list', m).innerHTML = listHtml(); paintIcons(m); };
     const mark = (seg, b) => $$('button', seg).forEach((x) => x.classList.toggle('on', x === b));
     $('#vpq', m).oninput = (e) => { q = e.target.value.toLowerCase(); draw(); };
+    // ⓘ у сборки: открываем описание, не выбирая сборку
+    $('.list', m).addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-info]');
+      if (!b) return;
+      e.stopPropagation(); e.preventDefault();
+      const id = b.dataset.info;
+      if (await showInstInfo(id, { pick: true }) === '__pick') await setSelection({ kind: 'instance', id });
+    });
     $('#vpType', m).onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) { snaps = b.dataset.t === 's'; mark(e.currentTarget, b); draw(); } e.stopPropagation(); };
     $('#vpLoader', m).onclick = (e) => { const b = e.target.closest('[data-l]'); if (b) {
       loader = b.dataset.l; mark(e.currentTarget, b); draw();
       // сразу применяем загрузчик к уже выбранной версии, если он её поддерживает
       const cur = S.selection;
-      if (cur.kind !== 'instance' && cur.mc && cur.kind !== loader && loaderSupports(loader, cur.mc)) setSelection({ kind: loader, mc: cur.mc });
+      if (loader !== FORGEOF && cur.kind !== 'instance' && cur.mc && cur.kind !== loader && loaderSupports(loader, cur.mc)) setSelection({ kind: loader, mc: cur.mc });
     } e.stopPropagation(); };
   };
   const p = menuAt(anchor, build(), { up, align: 'left', cls: 'vp-menu' });
@@ -465,7 +474,52 @@ async function openVersionPicker(anchor, up = true) {
   const v = await p;
   if (!v) return;
   if (v.startsWith('i:')) await setSelection({ kind: 'instance', id: v.slice(2) });
+  else if (loader === FORGEOF) await createForgeOptifine(v.slice(2));
   else await setSelection({ kind: loader, mc: v.slice(2) });
+}
+// Окно «О сборке»: описание, версия, загрузчик, число модов
+async function showInstInfo(id, { pick = false } = {}) {
+  const r = await api.invoke('instances:info', id);
+  if (!r || !r.ok) { toast('Не удалось открыть сборку: ' + ((r && r.error) || ''), 'error', 5000); return null; }
+  const i = r.info;
+  const stat = (n, a, b, c) => (n ? `<span><b>${n}</b> ${plural(n, a, b, c)}</span>` : '');
+  const stats = [stat(i.mods, 'мод', 'мода', 'модов'), stat(i.resourcepacks, 'ресурс-пак', 'ресурс-пака', 'ресурс-паков'), stat(i.shaders, 'шейдер', 'шейдера', 'шейдеров'), stat(i.worlds, 'мир', 'мира', 'миров'), fmtPlay(i.playMs) ? `<span>${esc(fmtPlay(i.playMs))}</span>` : ''].filter(Boolean).join('');
+  const ldr = (LOADER_NAME[i.loader] || 'Vanilla') + (i.loaderVersion ? ' ' + i.loaderVersion : '');
+  return new Promise((resolve) => {
+    openOverlay((ov, close) => {
+      const bg = document.createElement('div');
+      bg.className = 'modal-bg';
+      bg.innerHTML = `<div class="modal info-modal">
+        <div class="im-head">
+          <span class="im-ico">${i.icon && /^https:/.test(i.icon) ? `<img src="${esc(i.icon)}" alt="" />` : icon('pack')}</span>
+          <div class="im-t"><h3>${esc(i.name)}</h3><div class="im-tags"><i class="tag">${esc(ldr)}</i><i class="tag mute">Minecraft ${esc(i.mc)}</i>${i.author ? `<i class="tag mute">${esc(i.author)}</i>` : ''}</div></div>
+        </div>
+        <div class="im-desc">${i.description ? esc(i.description) : '<span class="muted">У этой сборки нет описания.</span>'}</div>
+        ${stats ? `<div class="im-stats">${stats}</div>` : ''}
+        ${i.missing ? `<div class="im-warn">Не скачано файлов: ${i.missing}. Лаунчер докачает их перед запуском.</div>` : ''}
+        <div class="foot">${i.url ? `<button class="btn" data-url="${esc(i.url)}">Страница проекта</button>` : ''}<i class="grow"></i><button class="btn" data-v="">Закрыть</button>${pick ? '<button class="btn primary" data-v="__pick">Выбрать</button>' : ''}</div></div>`;
+      ov.appendChild(bg);
+      paintIcons(bg);
+      bg.addEventListener('click', (e) => {
+        const u = e.target.closest('[data-url]');
+        if (u) return api.invoke('shell:openUrl', u.dataset.url);
+        const b = e.target.closest('[data-v]');
+        if (b) { close(); resolve(b.dataset.v || null); }
+        else if (e.target === bg) { close(); resolve(null); }
+      });
+    });
+  });
+}
+// Создаёт (или выбирает уже созданную) сборку «Forge + OptiFine» для версии игры
+async function createForgeOptifine(mc) {
+  toast(`Готовлю Forge + OptiFine ${mc}…`, 'ok', 3000);
+  S.installing = true;
+  const r = await api.invoke('instances:forgeOptifine', { mc });
+  S.installing = false; drawProgress(null);
+  if (!r.ok) return r.cancelled ? toast('Установка отменена', 'ok', 3000) : failToast(r, 9000);
+  S.instances = await api.invoke('instances:list');
+  await setSelection({ kind: 'instance', id: r.instance.id });
+  toast(r.existed ? 'Сборка уже создана, выбрана' : 'Forge + OptiFine готов. Forge доустановится при первом запуске', 'ok', 6000);
 }
 
 document.querySelectorAll('.seg').forEach(initSeg);
@@ -638,6 +692,7 @@ function instBodyHtml(all, list) {
       <span class="inst-ico">${icon(it.kind === 'instance' ? 'pack' : 'cube')}${sel ? `<i class="chk">${icon('check')}</i>` : ''}</span>
       <span class="inst-t"><b>${esc(it.title)}</b><small>${esc(fmtPlayed(it.played))}${time ? ' · ' + time : ''}</small></span>
       <span class="inst-act">
+        ${it.kind === 'instance' ? `<button class="ia" data-act="info" title="О сборке">${icon('info')}</button>` : ''}
         <button class="ia star ${it.pinned ? 'on' : ''}" data-act="pin" title="${it.pinned ? 'Открепить' : 'Закрепить сверху'}">${icon(it.pinned ? 'star' : 'starO')}</button>
         <button class="ia play" data-act="play" title="Играть">${icon('play')}</button>
         <button class="ia" data-act="more" title="Ещё">${icon('dots')}</button>
@@ -740,6 +795,7 @@ function paintBody(anim) {
     if (!it) return;
     if (b.dataset.act === 'pin') pinItem(it);
     else if (b.dataset.act === 'play') playItem(it);
+    else if (b.dataset.act === 'info') { if (await showInstInfo(it.id, { pick: true }) === '__pick') setSelection(selOf(it)); }
     else instMenu(it, b);
   }));
   // правый клик по карточке: то же меню, что у «⋯», только у курсора
@@ -898,10 +954,12 @@ async function instMenu(it, anchor, align = 'right') {
     `<button class="it" data-v="open">${icon('folder')}Открыть папку</button>`,
     `<button class="it" data-v="backup">${icon('download')}Сохранить миры в архив</button>`,
   ];
+  if (it.kind === 'instance') items.unshift(`<button class="it" data-v="info">${icon('info')}О сборке</button>`);
   if (it.kind === 'instance') items.push(`<button class="it" data-v="dup">${icon('copy')}Дублировать</button>`);
   items.push(`<div class="sep"></div><button class="it danger" data-v="del">${icon('trash')}Удалить…</button>`);
   const v = await menuAt(anchor, items.join(''), { align, width: 230 });
   if (v === 'play') playItem(it);
+  else if (v === 'info') { if (await showInstInfo(it.id, { pick: true }) === '__pick') setSelection(selOf(it)); }
   else if (v === 'pin') pinItem(it);
   else if (v === 'backup') backupWorlds(it);
   else if (v === 'open') { const err = await api.invoke('versions:openFolder', selOf(it)); if (err) toast(err, 'error', 5000); }
@@ -1589,7 +1647,7 @@ async function installHit(h, btn) {
   const dest = destFor(st.type, mc, loader);
   S.installing = true;
   btn.classList.add('busy'); btn.disabled = true; btn.textContent = 'Устанавливаю…';
-  const r = await api.invoke('projects:install', { source: h.source, id: h.id, type: st.type, mc, loader, world, selection: S.selection, dest });
+  const r = await api.invoke('projects:install', { source: h.source, id: h.id, type: st.type, mc, loader, world, selection: S.selection, dest, meta: { description: h.description, icon: h.icon, url: h.url, author: h.author, source: h.source } });
   S.installing = false; drawProgress(null);
   btn.classList.remove('busy'); btn.disabled = false;
   if (r.cancelled) { btn.innerHTML = icon('download') + 'Установить'; return toast('Установка отменена', 'ok', 3000); }

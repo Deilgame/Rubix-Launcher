@@ -630,3 +630,22 @@ html.lowend .shadow, html.lowend .sv-shadow { display: none !important; }
 .lowend #appBg { filter: none; transform: none; }
 .set-row input.range { width: 220px; accent-color: var(--accent); }
 .has-bg .hero-art { display: none; } /* со своим фоном стандартный арт не нужен */
+
+/* ── 1.1.1: выбор ядер в два ряда, окно «О сборке» ── */
+.vp .vp-loaders { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.menu .it .it-info { width: 26px; height: 26px; flex: none; border-radius: calc(7px * var(--rk)); display: grid; place-items: center; color: var(--muted); cursor: pointer; transition: background .15s, color .15s; }
+.menu .it .it-info .ico { width: 15px; height: 15px; }
+.menu .it .it-info:hover { background: rgba(255,255,255,.12); color: var(--text); }
+.modal.info-modal { width: 480px; max-width: calc(100vw - 32px); }
+.im-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.im-ico { width: 56px; height: 56px; flex: none; border-radius: calc(13px * var(--rk)); display: grid; place-items: center; overflow: hidden; background: var(--accent-soft); color: var(--accent); }
+.im-ico > .ico { width: 28px; height: 28px; }
+.im-ico img { width: 100%; height: 100%; object-fit: cover; }
+.im-t { min-width: 0; }
+.im-t h3 { margin: 0 0 6px; overflow-wrap: anywhere; }
+.im-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.im-desc { max-height: 220px; overflow-y: auto; margin-bottom: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.im-desc .muted { color: var(--muted); }
+.im-stats { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 14px; padding: 10px 12px; border-radius: calc(10px * var(--rk)); background: rgba(255,255,255,.04); border: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.im-stats b { color: var(--text); font-weight: 600; }
+.im-warn { margin-bottom: 14px; padding: 8px 12px; border-radius: calc(10px * var(--rk)); background: rgba(255,190,60,.1); border: 1px solid rgba(255,190,60,.35); font-size: 13px; }
