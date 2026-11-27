@@ -309,6 +309,33 @@ function listInstances() {
   return out;
 }
 ipcMain.handle('instances:list', () => listInstances());
+// «Forge + OptiFine»: готовая сборка с подходящим Forge и OptiFine в папке модов.
+// Forge доустанавливается при первом запуске, как у обычного профиля Forge.
+ipcMain.handle('instances:forgeOptifine', async (_e, { mc }) => {
+  let dir = null;
+  try {
+    const have = listInstances().find((i) => i.forgeOptifine && i.mc === mc);
+    if (have) return { ok: true, instance: have, existed: true };
+    needSpace(0.6 * GB);
+    const tracker = net.createTracker((p) => send('install:progress', p));
+    tracker.setStage('Подбираю версии Forge и OptiFine', { indeterminate: true });
+    const forgeVer = await loaders.resolveForge(mc);
+    const build = await optifine.pickBuild(mc);
+    const id = slug(`forge-optifine-${mc}`) + '-' + Date.now().toString(36);
+    dir = path.join(INSTANCES, id);
+    fs.mkdirSync(path.join(dir, 'mods'), { recursive: true });
+    tracker.setStage('Скачиваю OptiFine ' + optifine.verOf(build.file));
+    const dl = await optifine.resolveDownload(build.file);
+    await web.downloadFile(dl.url, path.join(dir, 'mods'), { referer: dl.referer, tracker, pickName: () => build.file.replace(/^preview_/i, '') });
+    const inst = { id, name: `Forge + OptiFine ${mc}`, mc, loader: 'forge', loaderVersion: forgeVer, forgeOptifine: true, jvmArgs: autoJvmArgs({ mc, loader: 'forge', mods: 1 }), ram: autoRamMb(60) };
+    fs.writeFileSync(path.join(dir, 'instance.json'), JSON.stringify(inst, null, 2));
+    return { ok: true, instance: inst };
+  } catch (e) {
+    if (dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (x) { /* не страшно */ } }
+    if (e.cancelled || net.ctl.cancelled) return { ok: false, cancelled: true, error: 'Загрузка отменена' };
+    return failOf(e);
+  }
+});
 
 // ───────────────────────── Установленные версии ─────────────────────────
 // Счётчики наигранного времени и последнего запуска: .rubix/stats.json
@@ -1697,6 +1724,52 @@ async function verifyPackFiles(dir, tracker) {
   fs.writeFileSync(instFile, JSON.stringify(inst, null, 2));
   return still;
 }
+// Общие шаги установки сборки (Modrinth .mrpack и CurseForge .zip)
+async function downloadPackFiles(dir, files, tracker) {
+  const failed = [];
+  await pool(files, 16, async (f) => {
+    await net.ctl.gate();
+    const dest = safeJoin(dir, f.path);
+    if (!net.okSize(dest, f.fileSize)) {
+      tracker.setFile(path.basename(f.path));
+      try { await fetchPackFile(f, dest, tracker); } catch (e) { if (e.cancelled) throw e; failed.push({ path: f.path, error: e.message, url: f.manual || (f.downloads || [])[0] }); }
+    }
+    tracker.fileDone();
+  });
+  return failed;
+}
+function copyOverrides(zip, dir, folders) {
+  const extra = [];
+  for (const folder of folders) { // сначала общие файлы, затем клиентские: они перезаписывают общие
+    const pre = folder.replace(/\/+$/, '') + '/';
+    for (const e of zip.getEntries()) {
+      if (e.isDirectory || !e.entryName.startsWith(pre)) continue;
+      const rel = e.entryName.slice(pre.length);
+      if (!rel) continue;
+      const dest = safeJoin(dir, rel);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, e.getData());
+      extra.push(rel);
+    }
+  }
+  return extra;
+}
+// Список файлов нужен для проверки и докачки перед запуском; instance.json описывает саму сборку
+function writePackMeta({ dir, id, name, mc, loader, loaderVersion, files, extra, failed }) {
+  fs.writeFileSync(path.join(dir, 'pack-files.json'), JSON.stringify(files.map((f) => ({ path: f.path, fileSize: f.fileSize, hashes: f.hashes, downloads: f.downloads })), null, 2));
+  const modCount = [...files.map((f) => f.path), ...extra].filter((p) => /^mods\/[^/]+\.jar$/i.test(p)).length;
+  const inst = { id, name, mc, loader, loaderVersion, jvmArgs: autoJvmArgs({ mc, loader, mods: modCount }), ram: autoRamMb(modCount) };
+  if (failed.length) inst.missing = failed.map((x) => x.path);
+  fs.writeFileSync(path.join(dir, 'instance.json'), JSON.stringify(inst, null, 2));
+  inst.failed = failed;
+  return inst;
+}
+const packResult = (inst) => {
+  const warn = (inst.failed || []).map((x) => ({ name: `не скачался: ${path.basename(x.path)}${x.url ? ' (' + x.url + ')' : ''}`, path: null, warn: true }));
+  delete inst.failed;
+  return { ok: true, instance: inst, files: [{ name: inst.name }, ...warn] };
+};
+
 async function installMrpack(file, fallbackName, tracker) {
   const zip = new AdmZip(file);
   const idxEntry = zip.getEntry('modrinth.index.json');
@@ -1714,38 +1787,78 @@ async function installMrpack(file, fallbackName, tracker) {
   const files = (index.files || []).filter((f) => !(f.env && f.env.client === 'unsupported'));
   tracker.setStage(`Скачиваю сборку «${name}»`);
   tracker.addTotal(files.reduce((s, f) => s + (f.fileSize || 0), 0), files.length);
-  const failed = [];
-  await pool(files, 16, async (f) => {
-    await net.ctl.gate();
-    const dest = safeJoin(dir, f.path);
-    if (!net.okSize(dest, f.fileSize)) {
-      tracker.setFile(path.basename(f.path));
-      try { await fetchPackFile(f, dest, tracker); } catch (e) { if (e.cancelled) throw e; failed.push({ path: f.path, error: e.message, url: (f.downloads || [])[0] }); }
-    }
-    tracker.fileDone();
-  });
+  const failed = await downloadPackFiles(dir, files, tracker);
   tracker.setStage('Копирую настройки сборки', { indeterminate: true });
-  // сначала общие файлы, затем клиентские: они должны перезаписывать общие
-  const extra = [];
-  for (const pass of ['overrides', 'client-overrides']) {
-    for (const e of zip.getEntries()) {
-      if (e.isDirectory) continue;
-      const mm = e.entryName.match(new RegExp('^' + pass + '/(.+)$'));
-      if (!mm) continue;
-      const dest = safeJoin(dir, mm[1]);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, e.getData());
-      extra.push(mm[1]);
-    }
+  const extra = copyOverrides(zip, dir, ['overrides', 'client-overrides']);
+  return writePackMeta({ dir, id, name, mc: deps.minecraft, loader, loaderVersion, files, extra, failed });
+}
+
+// ───────────── Сборки CurseForge (manifest.json + overrides) ─────────────
+const cfUrls = (f) => {
+  const id = f.id, n = encodeURIComponent(f.fileName), dir = `${Math.floor(id / 1000)}/${id % 1000}`;
+  // downloadUrl пуст у модов с запретом сторонней раздачи, поэтому добавляем CDN и прямую ссылку сайта
+  return [f.downloadUrl, `https://edge.forgecdn.net/files/${dir}/${n}`, `https://mediafilez.forgecdn.net/files/${dir}/${n}`, `https://www.curseforge.com/api/v1/mods/${f.modId}/files/${id}/download`].filter(Boolean);
+};
+const cfSha1 = (f) => ((f.hashes || []).find((x) => x.algo === 1) || {}).value;
+async function cfPost(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { ...cfHeaders(), 'Content-Type': 'application/json', 'User-Agent': UA }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`CurseForge ответил HTTP ${r.status}`);
+  return (await r.json()).data || [];
+}
+async function cfPickPackFile(modId, mc) {
+  const p = new URLSearchParams({ pageSize: '30' });
+  if (mc) p.set('gameVersion', mc);
+  const r = await getJSON(`${CF}/mods/${modId}/files?${p}`, cfHeaders());
+  const list = (r.data || []).filter((x) => !x.isServerPack);
+  const pick = list.find((x) => x.releaseType === 1) || list[0];
+  if (!pick) throw new Error(`У сборки нет подходящего файла${mc ? ' для ' + mc : ''}`);
+  return pick;
+}
+const CF_PACK_DIR = { 12: 'resourcepacks', 6552: 'shaderpacks', 6945: 'datapacks' }; // всё остальное: в mods
+const CF_WEB = { 6: 'mc-mods', 12: 'texture-packs', 6552: 'shaders' };
+async function installCfPack(file, fallbackName, tracker) {
+  const zip = new AdmZip(file);
+  const me = zip.getEntry('manifest.json');
+  if (!me) throw new Error('Это не сборка CurseForge: в архиве нет manifest.json');
+  const man = JSON.parse(me.getData().toString('utf8').replace(/^\uFEFF/, ''));
+  if (man.manifestType && man.manifestType !== 'minecraftModpack') throw new Error('Это не сборка Minecraft');
+  const mc = man.minecraft && man.minecraft.version;
+  if (!mc) throw new Error('В manifest.json нет версии Minecraft');
+  const mls = (man.minecraft.modLoaders || []);
+  const ml = mls.find((x) => x.primary) || mls[0];
+  const mm = ml && /^(forge|neoforge|fabric|quilt)-(.+)$/i.exec(ml.id);
+  const loader = mm ? mm[1].toLowerCase() : 'vanilla';
+  if (loader === 'quilt') throw new Error('Сборка требует Quilt — он пока не поддерживается (Vanilla, Fabric, Forge и NeoForge работают).');
+  const loaderVersion = mm ? mm[2] : null;
+  const name = man.name || fallbackName;
+  const id = slug(name) + '-' + Date.now().toString(36);
+  const dir = path.join(INSTANCES, id);
+  fs.mkdirSync(dir, { recursive: true });
+
+  const entries = (man.files || []).filter((x) => x && x.projectID && x.fileID);
+  tracker.setStage(`Получаю список модов «${name}»`, { indeterminate: true });
+  const fileInfo = new Map(), modInfo = new Map();
+  const chunks = (arr, n) => { const o = []; for (let i = 0; i < arr.length; i += n) o.push(arr.slice(i, i + n)); return o; };
+  for (const ch of chunks(entries.map((x) => x.fileID), 50)) (await cfPost(`${CF}/mods/files`, { fileIds: ch })).forEach((x) => fileInfo.set(x.id, x));
+  for (const ch of chunks([...new Set(entries.map((x) => x.projectID))], 50)) (await cfPost(`${CF}/mods`, { modIds: ch })).forEach((x) => modInfo.set(x.id, x));
+
+  const files = [], failed = [];
+  for (const x of entries) {
+    const fi = fileInfo.get(x.fileID), mod = modInfo.get(x.projectID);
+    if (!fi) { failed.push({ path: `mods/${mod ? mod.slug : x.projectID}-${x.fileID}.jar`, error: 'файл удалён из CurseForge', url: mod && mod.links && mod.links.websiteUrl }); continue; }
+    const cls = mod && mod.classId;
+    const sha1 = cfSha1(fi);
+    files.push({
+      path: `${CF_PACK_DIR[cls] || 'mods'}/${fi.fileName}`, fileSize: fi.fileLength, hashes: sha1 ? { sha1 } : {}, downloads: cfUrls(fi),
+      manual: mod ? `https://www.curseforge.com/minecraft/${CF_WEB[cls] || 'mc-mods'}/${mod.slug}/files/${fi.id}` : undefined,
+    });
   }
-  // Список файлов сборки нужен для проверки и докачки перед запуском
-  fs.writeFileSync(path.join(dir, 'pack-files.json'), JSON.stringify(files.map((f) => ({ path: f.path, fileSize: f.fileSize, hashes: f.hashes, downloads: f.downloads })), null, 2));
-  const modCount = [...files.map((f) => f.path), ...extra].filter((p) => /^mods\/[^/]+\.jar$/i.test(p)).length;
-  const inst = { id, name, mc: deps.minecraft, loader, loaderVersion, jvmArgs: autoJvmArgs({ mc: deps.minecraft, loader, mods: modCount }), ram: autoRamMb(modCount) };
-  if (failed.length) inst.missing = failed.map((x) => x.path);
-  fs.writeFileSync(path.join(dir, 'instance.json'), JSON.stringify(inst, null, 2));
-  inst.failed = failed;
-  return inst;
+  tracker.setStage(`Скачиваю сборку «${name}»`);
+  tracker.addTotal(files.reduce((s, f) => s + (f.fileSize || 0), 0), files.length);
+  failed.push(...await downloadPackFiles(dir, files, tracker));
+  tracker.setStage('Копирую настройки сборки', { indeterminate: true });
+  const extra = copyOverrides(zip, dir, [man.overrides || 'overrides']);
+  return writePackMeta({ dir, id, name, mc, loader, loaderVersion, files, extra, failed });
 }
 
 ipcMain.handle('projects:install', async (_e, q) => {
@@ -1835,9 +1948,7 @@ ipcMain.handle('projects:install', async (_e, q) => {
         await download(f.url, tmpFile, { sha1: f.hashes && f.hashes.sha1, tracker });
         const inst = await installMrpack(tmpFile, v.name, tracker);
         fs.unlinkSync(tmpFile);
-        const warn = (inst.failed || []).map((x) => ({ name: `не скачался: ${path.basename(x.path)}${x.url ? ' (' + x.url + ')' : ''}`, path: null, warn: true }));
-        delete inst.failed;
-        return { ok: true, instance: inst, files: [{ name: inst.name }, ...warn] };
+        return packResult(inst);
       }
       if (TARGET_DIR[q.type]) recordInstalled(base, got.filter((g) => g.projectId && g.path).map((g) => ({ key: 'modrinth:' + g.projectId, type: q.type, file: path.basename(g.path) })));
       return { ok: true, files: got };
@@ -1845,6 +1956,16 @@ ipcMain.handle('projects:install', async (_e, q) => {
 
     // CurseForge
     const h = cfHeaders();
+    if (q.type === 'modpack') {
+      const pf = await cfPickPackFile(q.id, q.mc || null);
+      const tmpFile = path.join(tmp, pf.fileName);
+      tracker.setStage('Скачиваю файл сборки');
+      tracker.addTotal(pf.fileLength, 1);
+      await fetchPackFile({ downloads: cfUrls(pf), hashes: { sha1: cfSha1(pf) } }, tmpFile, tracker);
+      const inst = await installCfPack(tmpFile, pf.displayName || 'CurseForge', tracker);
+      try { fs.unlinkSync(tmpFile); } catch (e) { /* не страшно */ }
+      return packResult(inst);
+    }
     const p = new URLSearchParams({ pageSize: '1' });
     if (q.mc) p.set('gameVersion', q.mc);
     if (q.type === 'mod' && q.loader && CF_LOADER[q.loader]) p.set('modLoaderType', String(CF_LOADER[q.loader]));
@@ -1861,7 +1982,6 @@ ipcMain.handle('projects:install', async (_e, q) => {
       fs.unlinkSync(z);
       return { ok: true, files: [{ name: f.fileName }] };
     }
-    if (q.type === 'modpack') throw new Error('Сборки из CurseForge пока не поддерживаются — используй Modrinth (.mrpack).');
     const dest =
       q.type === 'datapack'
         ? path.join(base, 'saves', q.world || '', 'datapacks', f.fileName)

@@ -190,7 +190,8 @@ const LOADER_LIST = [['vanilla', 'Vanilla'], ['fabric', 'Fabric'], ['forge', 'Fo
 const LOADER_NAME = Object.fromEntries(LOADER_LIST);
 const isLoader = (k) => k === 'fabric' || k === 'forge' || k === 'neoforge' || k === 'optifine';
 const isModLoader = (k) => k === 'fabric' || k === 'forge' || k === 'neoforge'; // под OptiFine-ядро Forge/Fabric-моды не ставятся
-const loaderSupports = (loader, mc) => loader === 'vanilla' || !S.loaders || !S.loaders[loader] || !S.loaders[loader].length || S.loaders[loader].includes(mc);
+const FORGEOF = 'forgeof'; // вкладка выбора версий: Forge + OptiFine в одной сборке
+const loaderSupports = (loader, mc) => loader === FORGEOF ? loaderSupports('forge', mc) && loaderSupports('optifine', mc) : loader === 'vanilla' || !S.loaders || !S.loaders[loader] || !S.loaders[loader].length || S.loaders[loader].includes(mc);
 const TYPES = [
   { id: 'mod', label: 'Моды', icon: 'puzzle' },
   { id: 'resourcepack', label: 'Ресурс-паки', icon: 'brush' },
@@ -444,7 +445,7 @@ async function openVersionPicker(anchor, up = true) {
         <input class="field" id="vpq" placeholder="Найти версию…" value="${esc(q)}" />
         <div class="tools">
           <div class="seg" id="vpType"><button data-t="r" class="${!snaps ? 'on' : ''}">Релизы</button><button data-t="s" class="${snaps ? 'on' : ''}">Снапшоты</button></div>
-          <div class="seg" id="vpLoader">${LOADER_LIST.map(([id, l]) => `<button data-l="${id}" class="${loader === id ? 'on' : ''}">${l}</button>`).join('')}</div>
+          <div class="seg" id="vpLoader">${[...LOADER_LIST, [FORGEOF, 'Forge+OptiFine']].map(([id, l]) => `<button data-l="${id}" class="${loader === id ? 'on' : ''}">${l}</button>`).join('')}</div>
         </div>
         <div class="list">${listHtml()}</div>
       </div>`;
@@ -457,7 +458,7 @@ async function openVersionPicker(anchor, up = true) {
       loader = b.dataset.l; mark(e.currentTarget, b); draw();
       // сразу применяем загрузчик к уже выбранной версии, если он её поддерживает
       const cur = S.selection;
-      if (cur.kind !== 'instance' && cur.mc && cur.kind !== loader && loaderSupports(loader, cur.mc)) setSelection({ kind: loader, mc: cur.mc });
+      if (loader !== FORGEOF && cur.kind !== 'instance' && cur.mc && cur.kind !== loader && loaderSupports(loader, cur.mc)) setSelection({ kind: loader, mc: cur.mc });
     } e.stopPropagation(); };
   };
   const p = menuAt(anchor, build(), { up, align: 'left', cls: 'vp-menu' });
@@ -465,7 +466,19 @@ async function openVersionPicker(anchor, up = true) {
   const v = await p;
   if (!v) return;
   if (v.startsWith('i:')) await setSelection({ kind: 'instance', id: v.slice(2) });
+  else if (loader === FORGEOF) await createForgeOptifine(v.slice(2));
   else await setSelection({ kind: loader, mc: v.slice(2) });
+}
+// Создаёт (или выбирает уже созданную) сборку «Forge + OptiFine» для версии игры
+async function createForgeOptifine(mc) {
+  toast(`Готовлю Forge + OptiFine ${mc}…`, 'ok', 3000);
+  S.installing = true;
+  const r = await api.invoke('instances:forgeOptifine', { mc });
+  S.installing = false; drawProgress(null);
+  if (!r.ok) return r.cancelled ? toast('Установка отменена', 'ok', 3000) : failToast(r, 9000);
+  S.instances = await api.invoke('instances:list');
+  await setSelection({ kind: 'instance', id: r.instance.id });
+  toast(r.existed ? 'Сборка уже создана, выбрана' : 'Forge + OptiFine готов. Forge доустановится при первом запуске', 'ok', 6000);
 }
 
 document.querySelectorAll('.seg').forEach(initSeg);
