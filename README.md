@@ -1,6 +1,6 @@
 # RUBIX — Minecraft launcher
 
-Electron-лаунчер для Windows: вход через Microsoft, версии Vanilla/Fabric/Forge/NeoForge, моды, шейдеры,
+Electron-лаунчер для Windows: вход через Microsoft/ely.by, версии Vanilla/Fabric/Forge/NeoForge, моды, шейдеры,
 ресурс-паки, датапаки и сборки (Modrinth + CurseForge), смена скина.
 
 ## Запуск
