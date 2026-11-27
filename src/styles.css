@@ -620,3 +620,13 @@ html.lowend .shadow, html.lowend .sv-shadow { display: none !important; }
 @keyframes updPop { from { opacity: 0; transform: translateY(14px) scale(.96); } }
 @keyframes updFloat { 50% { transform: translateY(-6px); } }
 @keyframes updInd { from { margin-left: -40%; } to { margin-left: 100%; } }
+
+/* Свой фон лаунчера */
+#appBg { position: fixed; inset: 0; z-index: 0; background-size: cover; background-position: center; filter: blur(var(--bg-blur, 0px)); transform: scale(1.05); }
+#appBg::after { content: ""; position: absolute; inset: 0; background: rgba(8,4,6,var(--bg-dim,.55)); }
+.has-bg #app { position: relative; z-index: 1; }
+.has-bg .main { background: transparent; }
+.has-bg .sidebar { background: rgba(10,5,7,.62); backdrop-filter: blur(14px); }
+.lowend #appBg { filter: none; transform: none; }
+.set-row input.range { width: 220px; accent-color: var(--accent); }
+.has-bg .hero-art { display: none; } /* со своим фоном стандартный арт не нужен */

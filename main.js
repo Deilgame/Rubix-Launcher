@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const AdmZip = require('adm-zip');
@@ -56,6 +56,10 @@ const DEFAULTS = {
   gpu: 'auto', // auto | integrated | discrete
   jvmArgs: '',
   optimizedGC: true,
+  autoJvm: true, // автоматические JVM-аргументы и память под сборку
+  bgImage: false, // свой фон лаунчера (файл background.jpg в папке данных)
+  bgDim: 55, // затемнение фона, %
+  bgBlur: 0, // размытие фона, px
   discordRpc: true,
   discordClientId: '', // Application ID с discord.com/developers
   pins: [], // закреплённые версии на главной
@@ -213,10 +217,40 @@ ipcMain.handle('app:info', () => ({
 // ───────────────────────── Настройки (IPC) ─────────────────────────
 ipcMain.handle('settings:get', () => ({ ...settings, discordReady: !!discordId(), account: settings.account ? { type: settings.account.type || 'microsoft', name: settings.account.name, uuid: settings.account.uuid } : null }));
 ipcMain.handle('settings:set', (_e, patch) => {
-  const allowed = ['theme', 'font', 'radius', 'lowEnd', 'setupDone', 'ram', 'javaPath', 'curseforgeKey', 'minimizeOnLaunch', 'showSnapshots', 'selection', 'gpu', 'jvmArgs', 'optimizedGC', 'discordRpc', 'discordClientId', 'pins', 'instSort'];
+  const allowed = ['theme', 'font', 'radius', 'lowEnd', 'setupDone', 'ram', 'javaPath', 'curseforgeKey', 'minimizeOnLaunch', 'showSnapshots', 'selection', 'gpu', 'jvmArgs', 'optimizedGC', 'autoJvm', 'bgDim', 'bgBlur', 'discordRpc', 'discordClientId', 'pins', 'instSort'];
   for (const k of allowed) if (k in patch) settings[k] = patch[k];
   saveSettings();
   rpcApply();
+  return true;
+});
+
+// ───────────────────────── Свой фон лаунчера ─────────────────────────
+const BG_FILE = path.join(ROOT, 'background.jpg');
+function bgDataUrl() {
+  if (!settings.bgImage || !exists(BG_FILE)) return null;
+  try { return 'data:image/jpeg;base64,' + fs.readFileSync(BG_FILE).toString('base64'); } catch (e) { return null; }
+}
+ipcMain.handle('bg:get', () => bgDataUrl());
+ipcMain.handle('bg:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Выбери картинку для фона', filters: [{ name: 'Картинки', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }], properties: ['openFile'] });
+  if (r.canceled || !r.filePaths[0]) return { ok: false, cancelled: true };
+  try {
+    let img = nativeImage.createFromPath(r.filePaths[0]);
+    if (img.isEmpty()) throw new Error('Не удалось прочитать картинку');
+    const { width, height } = img.getSize();
+    const k = Math.min(1, 2560 / width, 1440 / height); // больше экрана не нужно: файл остаётся лёгким
+    if (k < 1) img = img.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: 'best' });
+    fs.mkdirSync(ROOT, { recursive: true });
+    fs.writeFileSync(BG_FILE, img.toJPEG(90));
+    settings.bgImage = true;
+    saveSettings();
+    return { ok: true, url: bgDataUrl() };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('bg:clear', () => {
+  try { if (exists(BG_FILE)) fs.unlinkSync(BG_FILE); } catch (e) { /* не страшно */ }
+  settings.bgImage = false;
+  saveSettings();
   return true;
 });
 
@@ -558,7 +592,7 @@ const useGameDir = (sel) => prepareGameDir(gameDir(sel));
 function resolveSelection(sel) {
   if (sel.kind === 'instance') {
     const inst = JSON.parse(fs.readFileSync(path.join(INSTANCES, sel.id, 'instance.json'), 'utf8'));
-    return { mc: inst.mc, loader: inst.loader, loaderVersion: inst.loaderVersion, dir: path.join(INSTANCES, inst.id), name: inst.name, inst: true };
+    return { mc: inst.mc, loader: inst.loader, loaderVersion: inst.loaderVersion, dir: path.join(INSTANCES, inst.id), name: inst.name, inst: true, jvmArgs: inst.jvmArgs, ram: inst.ram };
   }
   return { mc: sel.mc, loader: loaders.LOADERS.includes(sel.kind) ? sel.kind : 'vanilla', dir: gameDir(sel), name: sel.mc };
 }
@@ -944,6 +978,25 @@ ipcMain.handle('update:install', () => {
   if (updater && updateInfo.status === 'ready') { if (updInstallTimer) clearTimeout(updInstallTimer); updInstallTimer = null; scheduleInstall(); }
 });
 
+// ───────────────────────── Автоматические JVM-аргументы ─────────────────────────
+// Подбираются под версию игры, загрузчик и число модов, чтобы сборка стартовала без ручной настройки.
+const mcMinor = (mc) => { const m = /^1\.(\d+)/.exec(String(mc || '')); return m ? +m[1] : 99; };
+const argKey = (a) => { const m = /^(-XX:[+-]?[A-Za-z0-9_]+|-D[^=]+|-Xss|-Xms|-Xmx)/.exec(a); return m ? m[1].replace(/^-XX:[+-]/, '-XX:') : a; };
+function autoJvmArgs({ mc, loader, mods = 0 }) {
+  const minor = mcMinor(mc);
+  const a = ['-Dfile.encoding=UTF-8', '-Djava.net.preferIPv4Stack=true', '-Dlog4j2.formatMsgNoLookups=true'];
+  if (loader === 'forge' && minor <= 12) a.push('-Dfml.ignoreInvalidMinecraftCertificates=true', '-Dfml.ignorePatchDiscrepancies=true'); // старые Forge иначе ругаются на подпись
+  if (mods >= 100) a.push('-XX:ReservedCodeCacheSize=512m'); // тяжёлые сборки упираются в кэш кода JIT
+  return a;
+}
+function autoRamMb(mods) {
+  const want = mods >= 250 ? 8192 : mods >= 150 ? 6144 : mods >= 60 ? 4096 : 3072;
+  const cap = Math.floor((os.totalmem() / 1048576) * 0.7 / 512) * 512; // не больше 70% оперативной памяти
+  return Math.max(2048, Math.min(want, cap));
+}
+const countMods = (dir) => { try { return fs.readdirSync(path.join(dir, 'mods')).filter((f) => /\.jar$/i.test(f)).length; } catch (e) { return 0; } };
+const mergeJvm = (auto, rest) => { const have = new Set(rest.map(argKey)); return [...auto.filter((x) => !have.has(argKey(x))), ...rest]; };
+
 // ───────────────────────── Запуск игры ─────────────────────────
 let proc = null;
 const AIKAR_LITE = [
@@ -1004,18 +1057,29 @@ ipcMain.handle('game:play', async (_e, sel) => {
 
     await net.ctl.gate();
     tracker.setStage('Проверяю файлы игры', { indeterminate: true, control: false });
+    // Аргументы JVM под сборку: по данным из instance.json, а для старых установок считаем на лету
+    let autoArgs = [], ramMb = settings.ram;
+    if (settings.autoJvm !== false) {
+      const mods = countMods(r.dir);
+      autoArgs = r.jvmArgs || autoJvmArgs({ mc: r.mc, loader: r.loader, mods });
+      if (r.inst) ramMb = Math.min(Math.max(settings.ram, r.ram || autoRamMb(mods)), Math.floor((os.totalmem() / 1048576) * 0.75));
+    }
     const launcher = new Client();
     const opts = {
       authorization: auth,
       root: ROOT,
       javaPath,
       version,
-      memory: { max: `${settings.ram}M`, min: `${Math.min(settings.ram, 2048)}M` },
-      customArgs: [...(elyAgent ? [elyAgent] : []), ...(settings.optimizedGC ? AIKAR_LITE : []), ...splitArgs(settings.jvmArgs)],
+      memory: { max: `${ramMb}M`, min: `${Math.min(ramMb, 2048)}M` },
+      customArgs: mergeJvm(autoArgs, [...(elyAgent ? [elyAgent] : []), ...(settings.optimizedGC ? AIKAR_LITE : []), ...splitArgs(settings.jvmArgs)]),
       overrides: { gameDirectory: r.dir },
     };
     prepareGameDir(r.dir);
     gameLog.length = 0;
+    if (r.inst) {
+      tracker.setStage('Проверяю моды сборки', { indeterminate: true });
+      try { await verifyPackFiles(r.dir, tracker); } catch (e) { if (e.cancelled) throw e; pushLog('[RUBIX] Не удалось проверить моды сборки: ' + e.message); }
+    }
     const launchedAt = Date.now();
     let playStart = 0;
     const skey = statKey(sel);
@@ -1590,6 +1654,49 @@ function extractZipSmart(zipPath, targetDir) {
     fs.writeFileSync(dest, e.getData());
   }
 }
+// Скачивание файла сборки: все ссылки из манифеста, зеркала CDN CurseForge, затем поиск файла на Modrinth по хэшу
+const cdnAlt = (u) => {
+  const m = /^https?:\/\/(?:edge|mediafilez)\.forgecdn\.net\/(.+)$/i.exec(u);
+  return m ? ['https://mediafilez.forgecdn.net/' + m[1], 'https://edge.forgecdn.net/' + m[1]] : [];
+};
+async function fetchPackFile(f, dest, tracker) {
+  const sha1 = f.hashes && f.hashes.sha1;
+  const urls = [...new Set((f.downloads || []).flatMap((u) => [u, ...cdnAlt(u)]))];
+  let err = new Error('в манифесте нет ссылок для скачивания');
+  for (const u of urls) {
+    try { await download(u, dest, { sha1, tracker }); return; } catch (e) { if (e.cancelled) throw e; err = e; }
+  }
+  if (sha1) {
+    try {
+      const v = await getJSON(`https://api.modrinth.com/v2/version_file/${sha1}?algorithm=sha1`);
+      const pf = (v.files || []).find((x) => x.hashes && x.hashes.sha1 === sha1);
+      if (pf) { await download(pf.url, dest, { sha1, tracker }); return; }
+    } catch (e) { if (e.cancelled) throw e; }
+  }
+  throw err;
+}
+// Перед запуском сборки: докачиваем повреждённые файлы и моды, которые не скачались при установке.
+// Моды, которые игрок удалил сам, не трогаем.
+async function verifyPackFiles(dir, tracker) {
+  const idxFile = path.join(dir, 'pack-files.json');
+  if (!exists(idxFile)) return [];
+  const list = JSON.parse(fs.readFileSync(idxFile, 'utf8'));
+  const instFile = path.join(dir, 'instance.json');
+  const inst = JSON.parse(fs.readFileSync(instFile, 'utf8'));
+  const missing = new Set(inst.missing || []);
+  const bad = list.filter((f) => { const d = safeJoin(dir, f.path); return exists(d) ? !net.okSize(d, f.fileSize) : missing.has(f.path); });
+  if (!bad.length) return [];
+  tracker.setStage(`Докачиваю моды сборки (${bad.length})`);
+  const still = [];
+  await pool(bad, 8, async (f) => {
+    try { await fetchPackFile(f, safeJoin(dir, f.path), tracker); missing.delete(f.path); }
+    catch (e) { if (e.cancelled) throw e; still.push(f); pushLog(`[RUBIX] Не скачался файл сборки ${f.path}: ${e.message}${f.downloads && f.downloads[0] ? '. Ссылка: ' + f.downloads[0] : ''}`); }
+  });
+  inst.missing = [...missing];
+  if (!inst.missing.length) delete inst.missing;
+  fs.writeFileSync(instFile, JSON.stringify(inst, null, 2));
+  return still;
+}
 async function installMrpack(file, fallbackName, tracker) {
   const zip = new AdmZip(file);
   const idxEntry = zip.getEntry('modrinth.index.json');
@@ -1607,30 +1714,37 @@ async function installMrpack(file, fallbackName, tracker) {
   const files = (index.files || []).filter((f) => !(f.env && f.env.client === 'unsupported'));
   tracker.setStage(`Скачиваю сборку «${name}»`);
   tracker.addTotal(files.reduce((s, f) => s + (f.fileSize || 0), 0), files.length);
+  const failed = [];
   await pool(files, 16, async (f) => {
     await net.ctl.gate();
     const dest = safeJoin(dir, f.path);
     if (!net.okSize(dest, f.fileSize)) {
       tracker.setFile(path.basename(f.path));
-      let err = null;
-      for (const u of f.downloads) {
-        try { await download(u, dest, { sha1: f.hashes && f.hashes.sha1, tracker }); err = null; break; } catch (e) { err = e; }
-      }
-      if (err) throw err;
+      try { await fetchPackFile(f, dest, tracker); } catch (e) { if (e.cancelled) throw e; failed.push({ path: f.path, error: e.message, url: (f.downloads || [])[0] }); }
     }
     tracker.fileDone();
   });
   tracker.setStage('Копирую настройки сборки', { indeterminate: true });
-  for (const e of zip.getEntries()) {
-    if (e.isDirectory) continue;
-    const m = e.entryName.match(/^(?:client-)?overrides\/(.+)$/);
-    if (!m) continue;
-    const dest = safeJoin(dir, m[1]);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, e.getData());
+  // сначала общие файлы, затем клиентские: они должны перезаписывать общие
+  const extra = [];
+  for (const pass of ['overrides', 'client-overrides']) {
+    for (const e of zip.getEntries()) {
+      if (e.isDirectory) continue;
+      const mm = e.entryName.match(new RegExp('^' + pass + '/(.+)$'));
+      if (!mm) continue;
+      const dest = safeJoin(dir, mm[1]);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, e.getData());
+      extra.push(mm[1]);
+    }
   }
-  const inst = { id, name, mc: deps.minecraft, loader, loaderVersion };
+  // Список файлов сборки нужен для проверки и докачки перед запуском
+  fs.writeFileSync(path.join(dir, 'pack-files.json'), JSON.stringify(files.map((f) => ({ path: f.path, fileSize: f.fileSize, hashes: f.hashes, downloads: f.downloads })), null, 2));
+  const modCount = [...files.map((f) => f.path), ...extra].filter((p) => /^mods\/[^/]+\.jar$/i.test(p)).length;
+  const inst = { id, name, mc: deps.minecraft, loader, loaderVersion, jvmArgs: autoJvmArgs({ mc: deps.minecraft, loader, mods: modCount }), ram: autoRamMb(modCount) };
+  if (failed.length) inst.missing = failed.map((x) => x.path);
   fs.writeFileSync(path.join(dir, 'instance.json'), JSON.stringify(inst, null, 2));
+  inst.failed = failed;
   return inst;
 }
 
@@ -1721,7 +1835,9 @@ ipcMain.handle('projects:install', async (_e, q) => {
         await download(f.url, tmpFile, { sha1: f.hashes && f.hashes.sha1, tracker });
         const inst = await installMrpack(tmpFile, v.name, tracker);
         fs.unlinkSync(tmpFile);
-        return { ok: true, instance: inst, files: [{ name: inst.name }] };
+        const warn = (inst.failed || []).map((x) => ({ name: `не скачался: ${path.basename(x.path)}${x.url ? ' (' + x.url + ')' : ''}`, path: null, warn: true }));
+        delete inst.failed;
+        return { ok: true, instance: inst, files: [{ name: inst.name }, ...warn] };
       }
       if (TARGET_DIR[q.type]) recordInstalled(base, got.filter((g) => g.projectId && g.path).map((g) => ({ key: 'modrinth:' + g.projectId, type: q.type, file: path.basename(g.path) })));
       return { ok: true, files: got };

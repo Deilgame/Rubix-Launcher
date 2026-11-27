@@ -117,6 +117,21 @@ const FONTS = [
   { id: 'consolas', name: 'Consolas', css: 'Consolas, "Cascadia Mono", monospace' },
 ];
 const RADII = [{ id: 'sharp', name: 'Острые', k: 0.35 }, { id: 'normal', name: 'Обычные', k: 1 }, { id: 'round', name: 'Круглые', k: 1.7 }];
+// Свой фон лаунчера: картинка лежит в папке данных, в окно приходит как data-URL
+function applyBgLook() {
+  const s = S.settings || {}, st = document.documentElement.style;
+  st.setProperty('--bg-dim', String((s.bgDim == null ? 55 : s.bgDim) / 100));
+  st.setProperty('--bg-blur', (s.bgBlur || 0) + 'px');
+}
+function applyBg(url) {
+  const root = document.documentElement;
+  let el = document.getElementById('appBg');
+  if (!url) { if (el) el.remove(); root.classList.remove('has-bg'); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'appBg'; document.body.prepend(el); }
+  el.style.backgroundImage = 'url("' + url + '")';
+  root.classList.add('has-bg');
+  applyBgLook();
+}
 function applyLook({ font, radius, lowEnd } = {}) {
   const st = document.documentElement.style;
   const f = FONTS.find((x) => x.id === font) || FONTS[0], r = RADII.find((x) => x.id === radius) || RADII[1];
@@ -1583,8 +1598,10 @@ async function installHit(h, btn) {
   st.installed.add(scopeOf(st.type, dest) + '|' + h.source + ':' + h.id); // для датапаков и сборок, которых нет в папках модов/паков
   btn.className = 'btn done'; btn.innerHTML = icon('check') + 'Установлено';
   const warns = (r.files || []).filter((f) => f.warn).map((f) => f.name);
-  toast(`«${h.title}» установлено` + ((r.files || []).length > 1 ? ` (+${r.files.length - 1} зависимостей)` : ''), 'ok');
+  const okFiles = (r.files || []).filter((f) => !f.warn).length;
+  toast(`«${h.title}» установлено` + (okFiles > 1 ? ` (+${okFiles - 1} зависимостей)` : ''), 'ok');
   warns.forEach((w) => toast(w, 'warn', 8000));
+  if (r.instance && warns.length) toast('Часть файлов сборки не скачалась: лаунчер попробует докачать их перед запуском', 'warn', 9000);
   if (r.instance) {
     S.instances = await api.invoke('instances:list');
     await setSelection({ kind: 'instance', id: r.instance.id });
@@ -1718,6 +1735,10 @@ function renderSettings() {
       ${row('Шрифт', 'Шрифт интерфейса лаунчера.', `<select class="field" id="setFont">${FONTS.map((f) => `<option value="${f.id}" ${(s.font || 'segoe') === f.id ? 'selected' : ''}>${f.name}</option>`).join('')}</select>`)}
       ${row('Скругления', 'Насколько закруглены кнопки и панели.', `<div class="seg" id="setRadius">${RADII.map((r) => `<button data-rad="${r.id}" class="${(s.radius || 'normal') === r.id ? 'on' : ''}">${r.name}</button>`).join('')}</div>`)}
       ${row('Режим для слабых ПК', 'Без анимаций, размытия и теней: лаунчер работает плавнее на слабом железе.', `<button class="toggle ${s.lowEnd ? 'on' : ''}" id="lowEndTg" role="switch" aria-checked="${!!s.lowEnd}"></button>`)}
+    </div>
+    <div class="set-group"><h3>Фон лаунчера</h3>
+      ${row('Свой фон', 'Любая картинка (PNG, JPG, WebP) вместо стандартного фона.', `<div class="theme-custom"><button class="btn" id="bgPick">${s.bgImage ? 'Заменить' : 'Выбрать картинку'}</button>${s.bgImage ? '<button class="btn" id="bgClear">Убрать</button>' : ''}</div>`)}
+      ${s.bgImage ? row('Затемнение', 'Чтобы текст и кнопки хорошо читались.', `<input type="range" class="range" id="bgDim" min="0" max="90" step="5" value="${s.bgDim == null ? 55 : s.bgDim}" />`) + row('Размытие', 'Мягкий фон не отвлекает от интерфейса.', `<input type="range" class="range" id="bgBlur" min="0" max="20" step="1" value="${s.bgBlur || 0}" />`) : ''}
     </div>`;
   } else if (tab === 'general') {
     body = `<div class="set-group"><h3>Запуск</h3>
@@ -1733,6 +1754,7 @@ function renderSettings() {
     body = `<div class="set-group"><h3>Память</h3>
       ${row('Выделенная память', `Для ванили хватит 3–4 ГБ, для больших сборок 6–10 ГБ. Доступно в системе: ${(S.sys.totalMemMB / 1024).toFixed(0)} ГБ.`, `<input type="range" id="ram" min="1024" max="${maxRam}" step="512" value="${Math.min(s.ram, maxRam)}" /><span class="ram-val" id="ramVal">${(Math.min(s.ram, maxRam) / 1024).toFixed(1).replace('.0', '')} ГБ</span>`)}
       ${row('Оптимизированная сборка мусора', 'Флаги G1GC для тяжёлых сборок: меньше фризов при большом числе модов.', `<button class="toggle ${s.optimizedGC ? 'on' : ''}" data-tg="optimizedGC" role="switch" aria-checked="${!!s.optimizedGC}"></button>`)}
+      ${row('Авто-настройка под сборку', 'Лаунчер сам подбирает память и JVM-аргументы под версию игры, загрузчик и число модов.', `<button class="toggle ${s.autoJvm !== false ? 'on' : ''}" data-tg="autoJvm" role="switch" aria-checked="${s.autoJvm !== false}"></button>`)}
       ${row('Свои аргументы JVM', 'Необязательно. Например: -XX:+UseZGC', `<input class="field" type="text" id="jvmArgs" placeholder="Нет" value="${esc(s.jvmArgs)}" />`)}
     </div>
     <div class="set-group"><h3>Видеокарта</h3>
@@ -1770,6 +1792,13 @@ function renderSettings() {
     pick.oninput = () => applyTheme(pick.value);
     pick.onchange = () => { applyTheme(pick.value); save({ theme: pick.value }); renderSettings(); };
   }
+  if ($('#bgPick')) $('#bgPick').onclick = async () => {
+    const res = await api.invoke('bg:pick');
+    if (res.ok) { S.settings.bgImage = true; applyBg(res.url); renderSettings(); toast('Фон установлен', 'ok', 2500); }
+    else if (!res.cancelled) toast('Не удалось поставить фон: ' + res.error, 'error', 6000);
+  };
+  if ($('#bgClear')) $('#bgClear').onclick = async () => { await api.invoke('bg:clear'); S.settings.bgImage = false; applyBg(null); renderSettings(); };
+  ['bgDim', 'bgBlur'].forEach((k) => { const el2 = $('#' + k); if (!el2) return; el2.oninput = () => { S.settings[k] = +el2.value; applyBgLook(); }; el2.onchange = () => save({ [k]: +el2.value }); });
   if ($('#themeReset')) $('#themeReset').onclick = () => { applyTheme(DEFAULT_THEME_ID); save({ theme: DEFAULT_THEME_ID }); renderSettings(); };
   $$('[data-tg]', el).forEach((b) => (b.onclick = () => { const k = b.dataset.tg; save({ [k]: !S.settings[k] }); b.classList.toggle('on', S.settings[k]); b.setAttribute('aria-checked', !!S.settings[k]); }));
   $$('[data-open]', el).forEach((b) => (b.onclick = () => api.invoke('shell:openFolder', b.dataset.open)));
@@ -1875,6 +1904,8 @@ const boot = (pct, text) => api.invoke('boot:step', pct, text).catch(() => {});
   boot(60, 'Применяю оформление…');
   applyTheme(S.settings.theme);
   applyLook(S.settings);
+  applyBgLook();
+  if (S.settings.bgImage) api.invoke('bg:get').then(applyBg).catch(() => {});
   S.selection = S.settings.selection || { kind: 'vanilla', mc: null };
   S.root = (await api.invoke('app:info')).root;
   api.invoke('sys:info').then((i) => { S.sys = i; }).catch(() => {});
