@@ -41,6 +41,4 @@ npm run dist
 Ключ вводится в Настройки → Каталог (бесплатно: https://console.curseforge.com/). Без него работает только Modrinth.
 
 ## Пока не поддерживается
-
 Linux/macOS.
-
