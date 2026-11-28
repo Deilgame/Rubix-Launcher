@@ -1,4 +1,4 @@
-// RUBIX Launcher 1.2.2
+// RUBIX Launcher 1.2.3
 'use strict';
 const api = window.rubix;
 const $ = (s, r = document) => r.querySelector(s);
@@ -24,7 +24,7 @@ const ICONS = {
   map: ['fill', 'M9 3 3 5.2v15.6L9 18.6l6 2.4 6-2.2V3.2L15 5.4zm1 2.6 4 1.6v11.2l-4-1.6z'],
   pack: ['fill', 'M12 2 3 6.5v11L12 22l9-4.5v-11zm0 2.2 5.9 2.9L12 10 6.1 7.1zM5 8.8l6 3v7.8l-6-3zm8 10.8v-7.8l6-3v7.8z'],
   database: ['fill', 'M12 3C7.6 3 4 4.3 4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6c0-1.7-3.6-3-8-3zm0 2c3.6 0 6 .9 6 1s-2.4 1-6 1-6-.9-6-1 2.4-1 6-1z'],
-  min: ['stroke', 'M5 12h14'],
+  min: ['stroke', 'M6 12h12'],
   max: ['stroke', 'M6 6h12v12H6z'],
   close: ['stroke', 'M6 6l12 12M18 6 6 18'],
   arrow: ['stroke', 'M5 12h14M13 6l6 6-6 6'],
@@ -1579,7 +1579,7 @@ function drawResults() {
   res.innerHTML = st.hits.map((h, i) => {
     const key = h.source + ':' + h.id;
     const done = isInstalled(h);
-    const hasInfo = st.type === 'modpack' || st.type === 'mod';
+    const hasInfo = true;
     return `<div class="res" data-i="${i}">
       <div class="pic" ${h.icon ? `style="background-image:url('${esc(h.icon)}')"` : ''}>${h.icon ? '' : icon('cube')}</div>
       <div class="info"><b>${esc(h.title)}</b><span class="by">${esc(h.author)}</span><p>${esc(h.description)}</p>
@@ -1618,7 +1618,7 @@ async function showHitInfo(h) {
     bg.className = 'modal-bg';
     bg.innerHTML = `<div class="modal info-modal">
       <div class="im-head">
-        <span class="im-ico">${h.icon && /^https:/.test(h.icon) ? `<img src="${esc(h.icon)}" alt="" />` : icon(st.type === 'modpack' ? 'pack' : 'puzzle')}</span>
+        <span class="im-ico">${h.icon && /^https:/.test(h.icon) ? `<img src="${esc(h.icon)}" alt="" />` : icon((TYPES.find((t) => t.id === st.type) || {}).icon || 'puzzle')}</span>
         <div class="im-t"><h3>${esc(h.title)}</h3><div class="im-tags"><i class="tag">${esc(SOURCE_LABEL[h.source] || h.source)}</i>${h.author ? `<i class="tag mute">${esc(h.author)}</i>` : ''}</div></div>
       </div>
       <div class="im-desc">${h.description ? esc(h.description) : '<span class="muted">У проекта нет описания.</span>'}</div>

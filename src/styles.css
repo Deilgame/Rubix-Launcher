@@ -1,4 +1,4 @@
-/* RUBIX Launcher 1.2.2 */
+/* RUBIX Launcher 1.2.3 */
 :root {
   --bg: #0c0709;
   --bg-2: #130b0e;
@@ -696,3 +696,17 @@ html.lowend .shadow, html.lowend .sv-shadow { display: none !important; }
 .has-bg .about { padding: 28px 30px; margin-top: 24px; border-radius: 20px; background: rgba(6, 6, 14, .66); backdrop-filter: blur(8px); border: 1px solid var(--line); }
 .has-bg .about .upd-row { background: rgba(255,255,255,.06); }
 .lowend.has-bg .page-head, .lowend.has-bg .about, .has-bg.lowend .page-head, .has-bg.lowend .about { backdrop-filter: none; }
+
+/* ── 1.2.2: ник и кнопки окна на тёмной подложке ── */
+.account-btn { background: var(--bg-chip); border: 1px solid var(--line); }
+.account-btn:hover { background: rgba(18, 18, 30, .78); border-color: var(--line-2); }
+.win-ctl { margin-left: 10px; padding: 3px; height: 40px; gap: 2px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-chip); }
+.win-ctl button { width: 40px; height: 32px; border-radius: 999px; color: var(--text); }
+.win-ctl button:hover { background: rgba(255,255,255,.14); }
+.win-ctl button:last-child:hover { background: #e81123; color: #fff; }
+
+/* окно: ровная капсула — одинаковые кнопки, одинаковые отступы, не прижата к краю */
+.topbar { padding-right: 14px; }
+.win-ctl { align-items: center; justify-content: center; padding: 3px; gap: 3px; height: 38px; }
+.win-ctl button { width: 38px; height: 30px; padding: 0; line-height: 0; display: flex; align-items: center; justify-content: center; }
+.win-ctl .ico { width: 17px; height: 17px; display: block; }

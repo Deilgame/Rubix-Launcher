@@ -1,4 +1,4 @@
-<!-- RUBIX Launcher 1.2.2 -->
+<!-- RUBIX Launcher 1.2.3 -->
 # RUBIX — Minecraft launcher
 
 Electron-лаунчер для Windows: вход через Microsoft, версии Vanilla/Fabric/Forge/NeoForge, моды, шейдеры,

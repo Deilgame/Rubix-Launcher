@@ -1,4 +1,4 @@
-// RUBIX Launcher 1.2.2
+// RUBIX Launcher 1.2.3
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');

@@ -1,4 +1,4 @@
-// RUBIX Launcher 1.2.2
+// RUBIX Launcher 1.2.3
 // Прописывает репозиторий в package.json и main.js (обновления и ссылки):
 //   node scripts/set-repo.js владелец/репозиторий
 const fs = require('fs');
