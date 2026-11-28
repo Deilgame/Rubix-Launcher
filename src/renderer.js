@@ -1,3 +1,4 @@
+// RUBIX Launcher 1.2.2
 'use strict';
 const api = window.rubix;
 const $ = (s, r = document) => r.querySelector(s);
@@ -1012,7 +1013,7 @@ async function renderHome() {
       <div class="play-sub" id="playSub"></div>
       <div class="dl" id="dlPanel" hidden></div>
 
-      <h2 class="sec">Популярные проекты <a id="findMore">Найти больше <i data-icon="arrow"></i></a></h2>
+      <div class="sec-row"><h2 class="sec">Популярные проекты</h2><a class="more-link" id="findMore">Найти больше <i data-icon="arrow"></i></a></div>
       <div class="proj-grid">
         ${[['mod', 'Моды', 'puzzle'], ['resourcepack', 'Ресурс-паки', 'brush'], ['shader', 'Шейдеры', 'cube']].map(([t, l, i]) => `<button class="proj-card" data-type="${t}">${icon(i)}<span>${l}</span></button>`).join('')}
       </div>
@@ -1578,17 +1579,66 @@ function drawResults() {
   res.innerHTML = st.hits.map((h, i) => {
     const key = h.source + ':' + h.id;
     const done = isInstalled(h);
+    const hasInfo = st.type === 'modpack' || st.type === 'mod';
     return `<div class="res" data-i="${i}">
       <div class="pic" ${h.icon ? `style="background-image:url('${esc(h.icon)}')"` : ''}>${h.icon ? '' : icon('cube')}</div>
       <div class="info"><b>${esc(h.title)}</b><span class="by">${esc(h.author)}</span><p>${esc(h.description)}</p>
         <div class="meta">${h.downloads != null ? `<span>${icon('download').replace('class="ico"', 'class="ico" style="width:12px;height:12px;vertical-align:-1px"')} ${fmtNum(h.downloads)}</span>` : ''}<span class="src">${SOURCE_LABEL[h.source] || h.source}</span></div></div>
-      <button class="btn ${done ? 'done' : ''}" data-act="inst">${done ? icon('check') + 'Установлено' : h.source === 'inside' && st.type === 'modpack' ? icon('external') + 'Открыть' : icon('download') + (st.type === 'modpack' ? 'Добавить' : 'Установить')}</button>
+      <div class="res-act">${hasInfo ? `<button class="btn res-info" data-act="info" title="Информация" aria-label="Информация">${icon('info')}</button>` : ''}<button class="btn ${done ? 'done' : ''}" data-act="inst">${done ? icon('check') + 'Установлено' : h.source === 'inside' && st.type === 'modpack' ? icon('external') + 'Открыть' : icon('download') + (st.type === 'modpack' ? 'Добавить' : 'Установить')}</button></div>
     </div>`;
   }).join('');
   const pages = Math.min(Math.ceil(st.total / PAGE_SIZE), 500);
   more.innerHTML = pages > 1 ? pagerHtml(st.page, pages) : '';
   $$('[data-pg]', more).forEach((b) => (b.onclick = () => gotoPage(+b.dataset.pg)));
+  $$('.res .btn[data-act=info]', res).forEach((b) => (b.onclick = () => showHitInfo(S.search.hits[+b.closest('.res').dataset.i])));
   $$('.res .btn[data-act=inst]', res).forEach((b) => (b.onclick = () => (b.classList.contains('done') ? toast('Уже установлено в эту версию', 'ok', 2500) : installHit(S.search.hits[+b.closest('.res').dataset.i], b))));
+}
+// Окно «Инфо» у проекта в поиске: сразу показываем то, что уже есть, остальное подгружаем из каталога
+async function showHitInfo(h) {
+  if (!h) return;
+  const st = S.search;
+  const fmtDate = (d) => { try { return new Date(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { return ''; } };
+  const row = (k, v) => (v ? `<span>${k}</span><b>${esc(v)}</b>` : '');
+  const paint = (box, x) => {
+    const cats = (x.categories || []).slice(0, 8);
+    const kv = [
+      row('Загрузки', h.downloads != null ? fmtNum(h.downloads) : ''),
+      row('Подписчики', x.followers ? fmtNum(x.followers) : ''),
+      row('Версии игры', x.versions),
+      row('Загрузчики', (x.loaders || []).join(', ')),
+      row('Где работает', x.side),
+      row('Обновлено', x.updated ? fmtDate(x.updated) : ''),
+      row('Создано', x.published ? fmtDate(x.published) : ''),
+      row('Лицензия', x.license),
+    ].join('');
+    box.innerHTML = (kv ? `<div class="ii-kv">${kv}</div>` : '') + (cats.length ? `<div class="im-tags ii-cats">${cats.map((c) => `<i class="tag mute">${esc(c)}</i>`).join('')}</div>` : '');
+  };
+  openOverlay((ov, close) => {
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal info-modal">
+      <div class="im-head">
+        <span class="im-ico">${h.icon && /^https:/.test(h.icon) ? `<img src="${esc(h.icon)}" alt="" />` : icon(st.type === 'modpack' ? 'pack' : 'puzzle')}</span>
+        <div class="im-t"><h3>${esc(h.title)}</h3><div class="im-tags"><i class="tag">${esc(SOURCE_LABEL[h.source] || h.source)}</i>${h.author ? `<i class="tag mute">${esc(h.author)}</i>` : ''}</div></div>
+      </div>
+      <div class="im-desc">${h.description ? esc(h.description) : '<span class="muted">У проекта нет описания.</span>'}</div>
+      <div id="iiBody" class="ii-body"><span class="muted">Загружаю подробности…</span></div>
+      <div class="foot">${h.url ? `<button class="btn" data-url="${esc(h.url)}">Страница проекта</button>` : ''}<i class="grow"></i><button class="btn" data-v="">Закрыть</button></div></div>`;
+    ov.appendChild(bg);
+    paintIcons(bg);
+    const box = bg.querySelector('#iiBody');
+    if (h.source === 'modrinth' || h.source === 'curseforge') {
+      api.invoke('projects:info', { source: h.source, id: h.id }).then((r) => {
+        if (!box.isConnected) return;
+        if (r && r.ok) paint(box, r.info); else box.innerHTML = `<span class="muted">Не удалось загрузить подробности.</span>`;
+      }).catch(() => { if (box.isConnected) box.innerHTML = '<span class="muted">Не удалось загрузить подробности.</span>'; });
+    } else paint(box, {});
+    bg.addEventListener('click', (e) => {
+      const u = e.target.closest('[data-url]');
+      if (u) return api.invoke('shell:openUrl', u.dataset.url);
+      if (e.target.closest('[data-v]') || e.target === bg) close();
+    });
+  });
 }
 // Папка, в которую ставится (и в которой ищется «установлено») текущий тип проектов: та же логика, что и при установке
 function searchDest() {
@@ -1882,9 +1932,9 @@ async function renderAbout() {
   $('#page-about').innerHTML = `<div class="about">
     <img src="../assets/logo.png" alt="" /><h1>${esc(i.name)}</h1>
     <p>Лаунчер для Minecraft: Java Edition. Версии, моды, шейдеры, ресурс-паки и сборки в одном окне.</p>
-    <div class="kv"><span>Версия</span><b>${esc(i.version)}</b><span>Electron</span><b>${esc(i.electron)}</b><span>Папка данных</span><b>${esc(i.root)}</b></div>
+    <div class="kv"><span>Версия</span><b>${esc(i.version)}</b><span>Папка данных</span><b>${esc(i.root)}</b></div>
     <div class="upd-row"><span id="updText"></span><button class="btn" id="updCheck">Проверить обновления</button></div>
-    <p style="font-size:12px;margin-top:28px">RUBIX не является официальным продуктом Mojang Studios и не связан с Microsoft. Minecraft — торговая марка Mojang Studios. Каталог проектов предоставлен Modrinth и CurseForge.</p>
+    <p style="font-size:12px;margin-top:28px">RUBIX не является официальным продуктом Mojang Studios и не связан с Microsoft. Minecraft — торговая марка Mojang Studios.</p>
   </div>`;
   drawUpdate();
   $('#updCheck').onclick = () => { S.update = { ...S.update, status: 'checking' }; drawUpdate(); api.invoke('update:check').then((u) => { if (u) { S.update = u; drawUpdate(); } }).catch(() => {}); };

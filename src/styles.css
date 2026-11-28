@@ -1,3 +1,4 @@
+/* RUBIX Launcher 1.2.2 */
 :root {
   --bg: #0c0709;
   --bg-2: #130b0e;
@@ -649,3 +650,49 @@ html.lowend .shadow, html.lowend .sv-shadow { display: none !important; }
 .im-stats { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 14px; padding: 10px 12px; border-radius: calc(10px * var(--rk)); background: rgba(255,255,255,.04); border: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 .im-stats b { color: var(--text); font-weight: 600; }
 .im-warn { margin-bottom: 14px; padding: 8px 12px; border-radius: calc(10px * var(--rk)); background: rgba(255,190,60,.1); border: 1px solid rgba(255,190,60,.35); font-size: 13px; }
+
+/* ── 1.2.2: тёмная подложка под кнопками и заголовками, чтобы на своём фоне всё читалось ── */
+.sec-row { display: flex; align-items: center; gap: 14px; margin: 30px 0 14px; flex-wrap: wrap; }
+.sec-row h2.sec { margin: 0; }
+.more-link { display: inline-flex; align-items: center; gap: 8px; padding: 5px 14px; border-radius: 999px; font-size: 14px; color: var(--text); cursor: pointer; border: 1px solid transparent; transition: background .15s, border-color .15s; }
+.more-link .ico { width: 18px; color: var(--accent); }
+.more-link:hover { border-color: var(--line-2); }
+
+.res-act { flex: none; display: flex; align-items: center; gap: 8px; }
+.res .btn.res-info { min-width: 40px; width: 40px; padding: 0; justify-content: center; color: var(--muted); }
+.res .btn.res-info:hover { color: var(--accent-light); border-color: rgba(var(--accent-rgb), .5); }
+.res .btn.res-info .ico { width: 18px; height: 18px; }
+.ii-body { margin-top: 2px; }
+.ii-body .muted { color: var(--muted); font-size: 13px; }
+.ii-kv { display: grid; grid-template-columns: 130px 1fr; gap: 6px 16px; padding: 10px 12px; margin-bottom: 12px; border-radius: calc(10px * var(--rk)); background: rgba(255,255,255,.04); border: 1px solid var(--line); font-size: 13px; }
+.ii-kv span { color: var(--muted); }
+.ii-kv b { font-weight: 600; user-select: text; overflow-wrap: anywhere; }
+.ii-cats { margin-bottom: 14px; }
+
+:root { --bg-chip: rgba(6, 6, 14, .62); }
+.btn:not(.primary):not(.done),
+.type-tab,
+.chip,
+.inst-filter button,
+.inst-sort,
+.seg,
+.field,
+.set-tabs button,
+.more-link { background-color: var(--bg-chip); }
+.more-link { border-color: var(--line); }
+.more-link:hover { border-color: rgba(var(--accent-rgb), .5); }
+.btn.done { background-color: var(--bg-chip); }
+.btn:not(.primary):hover { background-color: rgba(18, 18, 30, .75); }
+.chip.on, .type-tab.on, .inst-filter button.on, .set-tabs button.on {
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-chip);
+}
+.set-tabs button.on { color: var(--text); }
+.cat-row .lbl { padding: 5px 12px; border-radius: 999px; background: var(--bg-chip); color: var(--text); }
+/* заголовки и «О лаунчере» — только со своим фоном */
+/* заголовки: небольшая тёмная плашка по размеру текста */
+.has-bg h2.sec { display: inline-flex; align-items: center; padding: 5px 16px; border-radius: 999px; background: var(--bg-chip); }
+.has-bg .page-head { width: fit-content; max-width: 100%; padding: 10px 18px 12px; margin-bottom: 14px; border-radius: var(--radius); background: var(--bg-chip); backdrop-filter: blur(6px); }
+.has-bg .skin-head .page-head { width: auto; }
+.has-bg .about { padding: 28px 30px; margin-top: 24px; border-radius: 20px; background: rgba(6, 6, 14, .66); backdrop-filter: blur(8px); border: 1px solid var(--line); }
+.has-bg .about .upd-row { background: rgba(255,255,255,.06); }
+.lowend.has-bg .page-head, .lowend.has-bg .about, .has-bg.lowend .page-head, .has-bg.lowend .about { backdrop-filter: none; }

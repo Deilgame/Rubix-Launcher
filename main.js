@@ -1,3 +1,4 @@
+// RUBIX Launcher 1.2.2
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -1530,6 +1531,47 @@ ipcMain.handle('projects:search', async (_e, q) => {
       return { ok: false, keyError: true, error: `CurseForge отклонил запрос (${/HTTP (\d+)/.exec(msg)[1]}${detail ? ': ' + detail : ''}). Нажми «Проверить» рядом с ключом в Настройки → Каталог. Пока можно пользоваться Modrinth.` };
     }
     return { ok: false, error: msg };
+  }
+});
+
+// Подробности проекта для окна «Инфо» в поиске (Modrinth и CurseForge)
+const relVersions = (list) => {
+  const rel = (list || []).filter((v) => /^\d+\.\d+(\.\d+)?$/.test(v));
+  const vs = rel.length ? rel : list || [];
+  if (!vs.length) return '';
+  const cmp = (a, b) => a.split('.').map(Number).reduce((r, n, i) => r || n - (Number(b.split('.')[i]) || 0), 0);
+  const sorted = [...vs].sort(cmp);
+  return sorted.length === 1 ? sorted[0] : `${sorted[0]} – ${sorted[sorted.length - 1]}`;
+};
+ipcMain.handle('projects:info', async (_e, { source, id }) => {
+  try {
+    if (source === 'curseforge') {
+      const r = await getJSON(`${CF}/mods/${encodeURIComponent(id)}`, cfHeaders());
+      const m = r.data || {};
+      const gv = new Set();
+      (m.latestFilesIndexes || []).forEach((f) => f.gameVersion && gv.add(f.gameVersion));
+      return { ok: true, info: {
+        updated: m.dateModified || null, published: m.dateCreated || null,
+        downloads: m.downloadCount, categories: (m.categories || []).map((c) => c.name),
+        authors: (m.authors || []).map((a) => a.name),
+        versions: relVersions([...gv]), loaders: [], followers: m.thumbsUpCount || null,
+      } };
+    }
+    if (source === 'modrinth') {
+      const m = await getJSON(`${MR}/project/${encodeURIComponent(id)}`);
+      const side = (a, b) => (a === 'unsupported' && b !== 'unsupported' ? 'Только сервер' : b === 'unsupported' && a !== 'unsupported' ? 'Только клиент' : a === 'required' || b === 'required' ? 'Клиент и сервер' : '');
+      return { ok: true, info: {
+        updated: m.updated || null, published: m.published || null,
+        downloads: m.downloads, followers: m.followers,
+        categories: (m.categories || []).filter((c) => !NOT_CATEGORY.has(c)).map((c) => CAT_RU[c] || c),
+        loaders: (m.loaders || []).filter((l) => ['fabric', 'forge', 'neoforge', 'quilt'].includes(l)).map((l) => ({ fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt' }[l])),
+        versions: relVersions(m.game_versions), license: (m.license && (m.license.name || m.license.id)) || '',
+        side: side(m.client_side, m.server_side),
+      } };
+    }
+    return { ok: false, error: 'Для этого каталога подробностей нет' };
+  } catch (e) {
+    return { ok: false, error: String(e && e.message ? e.message : e) };
   }
 });
 

@@ -1,3 +1,4 @@
+// RUBIX Launcher 1.2.2
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('rubix', {
