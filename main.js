@@ -1,4 +1,4 @@
-// RUBIX Launcher 1.3.0
+// RUBIX Launcher 1.3.1
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -83,7 +83,7 @@ const rpc = new DiscordRpc();
 const DISCORD_APP_ID = '1570040715378036756';
 const discordId = () => DISCORD_APP_ID || settings.discordClientId || '';
 const rpcApply = () => rpc.configure({ enabled: settings.discordRpc, clientId: discordId() });
-const LOADER_TITLE = { fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', optifine: 'OptiFine' };
+const LOADER_TITLE = { fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge', optifine: 'OptiFine' };
 const SITE_URL = 'https://rubix-lr.samp.date/'; // сайт лаунчера: кнопка «Скачать» в Discord
 // Картинка берётся из «Rich Presence → Art Assets» приложения (ключ logo); кнопка видна другим людям в твоём профиле
 const baseActivity = (extra) => {
@@ -490,12 +490,13 @@ async function writeZip(outPath, files, prefix) {
 }
 function kindOfVersion(id, json) {
   if (/^fabric-loader-/i.test(id)) return 'fabric';
+  if (/^quilt-loader-/i.test(id)) return 'quilt';
   if (/optifine/i.test(id)) return 'optifine';
   if (/^neoforge-/i.test(id)) return 'neoforge';
   if (/forge/i.test(id)) return 'forge';
   return json && json.inheritsFrom ? null : 'vanilla';
 }
-// Всё, что уже скачано в .rubix/versions: Vanilla, Fabric, Forge, NeoForge, OptiFine
+// Всё, что уже скачано в .rubix/versions: Vanilla, Fabric, Quilt, Forge, NeoForge, OptiFine
 function scanInstalled() {
   const dir = path.join(ROOT, 'versions');
   const map = new Map();
@@ -586,7 +587,7 @@ ipcMain.handle('versions:backupWorlds', async (_e, sel) => {
     return { ok: true, file: out, name: path.basename(out), worlds: worlds || 1, size: fs.statSync(out).size };
   } catch (e) { return failOf(e); }
 });
-const KIND_NAME = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', optifine: 'OptiFine' };
+const KIND_NAME = { vanilla: 'Vanilla', fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge', optifine: 'OptiFine' };
 ipcMain.handle('versions:delete', (_e, { kind, mc, withData }) => {
   try {
     if (proc) throw new Error('Сначала закрой игру');
@@ -900,14 +901,14 @@ const CRASH_RULES = [
   { re: /UnsupportedClassVersionError|compiled by a more recent version of the Java Runtime|class file version \d+/i,
     text: 'Не та версия Java для этой версии игры или мода. Лаунчер подбирает Java сам: если Java указана вручную, верни автоматический выбор.' },
   { re: /Incompatible mod set|Mod resolution failed|Could not find required mod|Missing or unsupported mandatory dependencies|Unmet dependency|requires (?:any )?version/i,
-    text: 'Моду не хватает зависимости или версия не подходит. Установи недостающие моды (часто это Fabric API) либо обнови или удали проблемный мод.',
+    text: 'Моду не хватает зависимости или версия не подходит. Установи недостающие моды (часто это Fabric API, а на Quilt ещё Quilted Fabric API) либо обнови или удали проблемный мод.',
     detail: /requires|depends on|missing|unmet|mandatory|incompatible/i },
   { re: /DuplicateModsFoundException|Duplicate mods?\b/i, text: 'В папке модов лежат дубликаты одного и того же мода. Оставь только одну версию.', detail: /duplicate|mod id|files?:/i },
   { re: /Mixin apply failed|MixinApplyError|InvalidInjectionException|MixinTransformerError|Mixin transformation of|MixinInitialisationError/i,
     text: 'Мод конфликтует с другим модом или не подходит под эту версию игры или загрузчик (ошибка Mixin). Попробуй отключить последние установленные моды.',
     detail: /mixin config|mixin apply|failed|from mod|\[.*\.mixins?\.json/i },
   { re: /NoSuchMethodError|NoSuchFieldError|NoClassDefFoundError|ClassNotFoundException/i,
-    text: 'Мод написан под другую версию игры или другой загрузчик (Fabric, Forge, NeoForge) либо ему не хватает библиотеки.' },
+    text: 'Мод написан под другую версию игры или другой загрузчик (Fabric, Quilt, Forge, NeoForge) либо ему не хватает библиотеки.' },
   { re: /ZipException|zip file is empty|Invalid or corrupt jarfile|zip END header not found|Could not load mod .*\.jar/i,
     text: 'Повреждён файл мода или библиотеки. Удали последний установленный мод или скачай его заново.' },
   { re: /EXCEPTION_ACCESS_VIOLATION|A fatal error has been detected by the Java Runtime|SIGSEGV|nvoglv64|atio6axx|ig9icd64|igd10iumd/i,
@@ -1160,10 +1161,11 @@ ipcMain.handle('game:play', async (_e, sel) => {
     await net.ctl.gate();
 
     const version = { number: r.mc, type: entry.type };
-    if (r.loader === 'fabric') {
-      tracker.setStage('Подготавливаю Fabric', { indeterminate: true });
-      const f = await loaders.ensureFabric(ROOT, r.mc, r.loaderVersion);
-      tracker.setStage('Скачиваю библиотеки Fabric');
+    if (r.loader === 'fabric' || r.loader === 'quilt') {
+      const title = LOADER_TITLE[r.loader];
+      tracker.setStage(`Подготавливаю ${title}`, { indeterminate: true });
+      const f = await (r.loader === 'quilt' ? loaders.ensureQuilt : loaders.ensureFabric)(ROOT, r.mc, r.loaderVersion);
+      tracker.setStage(`Скачиваю библиотеки ${title}`);
       await net.runJobs(net.collectLibraryJobs(f.profile, ROOT), tracker);
       version.custom = f.id;
     } else if (r.loader === 'forge' || r.loader === 'neoforge') {
@@ -1432,6 +1434,8 @@ const MR = 'https://api.modrinth.com/v2';
 const CF = 'https://api.curseforge.com/v1';
 const CF_CLASS = { mod: 6, modpack: 4471, resourcepack: 12, shader: 6552, map: 17, datapack: 6945 };
 const CF_LOADER = { forge: 1, fabric: 4, quilt: 5, neoforge: 6 };
+// Для Quilt в поиске показываем моды Fabric: Quilt их запускает, а с пометкой Quilt в CurseForge почти ничего нет
+const cfSearchLoader = (l) => CF_LOADER[l === 'quilt' ? 'fabric' : l];
 const MR_TYPE = { mod: 'mod', modpack: 'modpack', resourcepack: 'resourcepack', shader: 'shader', datapack: 'datapack' };
 const TARGET_DIR = { mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaderpacks', optifine: 'mods' };
 
@@ -1512,7 +1516,7 @@ ipcMain.handle('projects:search', async (_e, q) => {
       if (q.query) p.set('searchFilter', q.query);
       if (q.mc) p.set('gameVersion', q.mc);
       if (q.category) p.set('categoryId', String(q.category));
-      if (q.type === 'mod' && q.loader && CF_LOADER[q.loader]) p.set('modLoaderType', String(CF_LOADER[q.loader]));
+      if (q.type === 'mod' && q.loader && cfSearchLoader(q.loader)) p.set('modLoaderType', String(cfSearchLoader(q.loader)));
       const r = await getJSON(`${CF}/mods/search?${p}`, cfHeaders());
       return {
         ok: true,
@@ -1532,7 +1536,7 @@ ipcMain.handle('projects:search', async (_e, q) => {
     if (q.type === 'map') return { ok: false, error: 'Карты есть только в CurseForge — укажи API-ключ в Настройки → Каталог.' };
     const facets = [[`project_type:${MR_TYPE[q.type]}`]];
     if (q.mc) facets.push([`versions:${q.mc}`]);
-    if (q.type === 'mod' && q.loader) facets.push([`categories:${q.loader}`]);
+    if (q.type === 'mod' && q.loader) facets.push(loaderFallbacks(q.loader).map((l) => `categories:${l}`)); // для Quilt: Quilt или Fabric
     if (q.category) facets.push([`categories:${q.category}`]);
     const p = new URLSearchParams({ query: q.query || '', facets: JSON.stringify(facets), index: q.sort || 'relevance', limit: String(limit), offset: String(offset) });
     const r = await getJSON(`${MR}/search?${p}`);
@@ -1908,13 +1912,19 @@ ipcMain.handle('projects:installed', async (_e, { dest, type }) => {
 });
 
 // --- установка Modrinth ---
+// Quilt умеет запускать моды Fabric, а большинство модов в каталогах помечено только как Fabric.
+// Поэтому для Quilt сначала ищем файл с пометкой Quilt, а если его нет, берём Fabric-версию.
+const loaderFallbacks = (loader) => (loader === 'quilt' ? ['quilt', 'fabric'] : [loader]);
 async function mrPickVersion(projectId, type, mc, loader) {
-  const p = new URLSearchParams();
-  if (mc) p.set('game_versions', JSON.stringify([mc]));
-  if (type === 'mod' && loader) p.set('loaders', JSON.stringify([loader]));
-  const versions = await getJSON(`${MR}/project/${projectId}/version?${p}`);
-  if (!versions.length) throw new Error(`Для ${mc || 'выбранных параметров'} нет подходящего файла`);
-  return versions[0];
+  const tryLoaders = type === 'mod' && loader ? loaderFallbacks(loader) : [null];
+  for (const l of tryLoaders) {
+    const p = new URLSearchParams();
+    if (mc) p.set('game_versions', JSON.stringify([mc]));
+    if (l) p.set('loaders', JSON.stringify([l]));
+    const versions = await getJSON(`${MR}/project/${projectId}/version?${p}`);
+    if (versions.length) return versions[0];
+  }
+  throw new Error(`Для ${mc || 'выбранных параметров'} нет подходящего файла`);
 }
 async function mrInstallFile(version, destDir, got, tracker) {
   const f = version.files.find((x) => x.primary) || version.files[0];
@@ -2052,8 +2062,7 @@ async function installMrpack(file, fallbackName, tracker) {
   const index = JSON.parse(idxEntry.getData().toString('utf8'));
   const deps = index.dependencies || {};
   const loader = deps['fabric-loader'] ? 'fabric' : deps['forge'] ? 'forge' : deps['neoforge'] ? 'neoforge' : deps['quilt-loader'] ? 'quilt' : 'vanilla';
-  if (loader === 'quilt') throw new Error('Сборка требует Quilt — он пока не поддерживается (Vanilla, Fabric, Forge и NeoForge работают).');
-  const loaderVersion = deps['fabric-loader'] || deps['forge'] || deps['neoforge'] || null;
+  const loaderVersion = deps['fabric-loader'] || deps['quilt-loader'] || deps['forge'] || deps['neoforge'] || null;
   const name = index.name || fallbackName;
   const id = slug(name) + '-' + Date.now().toString(36);
   const dir = path.join(INSTANCES, id);
@@ -2103,7 +2112,6 @@ async function installCfPack(file, fallbackName, tracker) {
   const ml = mls.find((x) => x.primary) || mls[0];
   const mm = ml && /^(forge|neoforge|fabric|quilt)-(.+)$/i.exec(ml.id);
   const loader = mm ? mm[1].toLowerCase() : 'vanilla';
-  if (loader === 'quilt') throw new Error('Сборка требует Quilt — он пока не поддерживается (Vanilla, Fabric, Forge и NeoForge работают).');
   const loaderVersion = mm ? mm[2] : null;
   const name = man.name || fallbackName;
   const id = slug(name) + '-' + Date.now().toString(36);
@@ -2241,11 +2249,16 @@ ipcMain.handle('projects:install', async (_e, q) => {
       try { fs.unlinkSync(tmpFile); } catch (e) { /* не страшно */ }
       return packResult(annotateInst(inst, q.meta));
     }
-    const p = new URLSearchParams({ pageSize: '1' });
-    if (q.mc) p.set('gameVersion', q.mc);
-    if (q.type === 'mod' && q.loader && CF_LOADER[q.loader]) p.set('modLoaderType', String(CF_LOADER[q.loader]));
-    const r = await getJSON(`${CF}/mods/${q.id}/files?${p}`, h);
-    const f = r.data[0];
+    // для Quilt сначала ищем файл с пометкой Quilt, потом Fabric
+    const cfTypes = q.type === 'mod' && q.loader && CF_LOADER[q.loader] ? loaderFallbacks(q.loader).map((l) => CF_LOADER[l]) : [null];
+    let f = null;
+    for (const t of cfTypes) {
+      const p = new URLSearchParams({ pageSize: '1' });
+      if (q.mc) p.set('gameVersion', q.mc);
+      if (t) p.set('modLoaderType', String(t));
+      const r = await getJSON(`${CF}/mods/${q.id}/files?${p}`, h);
+      if (r.data[0]) { f = r.data[0]; break; }
+    }
     if (!f) throw new Error(`Для ${q.mc || 'выбранных параметров'} нет подходящего файла`);
     const url = f.downloadUrl || `https://www.curseforge.com/api/v1/mods/${q.id}/files/${f.id}/download`;
     if (q.type === 'map') {

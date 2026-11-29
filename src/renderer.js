@@ -1,4 +1,4 @@
-// RUBIX Launcher 1.3.0
+// RUBIX Launcher 1.3.1
 'use strict';
 const api = window.rubix;
 const $ = (s, r = document) => r.querySelector(s);
@@ -184,13 +184,13 @@ const S = {
   page: 'home',
   search: { type: 'mod', query: '', mc: null, loader: 'fabric', sort: 'relevance', source: 'modrinth', page: 0, hits: [], total: 0, loading: false, installed: new Set(), onDisk: new Set(), category: null },
   setTab: 'general',
-  loaders: null, // { fabric:[mc], forge:[mc], neoforge:[mc] }
+  loaders: null, // { fabric:[mc], quilt:[mc], forge:[mc], neoforge:[mc] }
   sys: { totalMemMB: 16384, gpus: [] },
 };
-const LOADER_LIST = [['vanilla', 'Vanilla'], ['fabric', 'Fabric'], ['forge', 'Forge'], ['neoforge', 'NeoForge'], ['optifine', 'OptiFine']];
+const LOADER_LIST = [['vanilla', 'Vanilla'], ['fabric', 'Fabric'], ['quilt', 'Quilt'], ['forge', 'Forge'], ['neoforge', 'NeoForge'], ['optifine', 'OptiFine']];
 const LOADER_NAME = Object.fromEntries(LOADER_LIST);
-const isLoader = (k) => k === 'fabric' || k === 'forge' || k === 'neoforge' || k === 'optifine';
-const isModLoader = (k) => k === 'fabric' || k === 'forge' || k === 'neoforge'; // под OptiFine-ядро Forge/Fabric-моды не ставятся
+const isLoader = (k) => k === 'fabric' || k === 'quilt' || k === 'forge' || k === 'neoforge' || k === 'optifine';
+const isModLoader = (k) => k === 'fabric' || k === 'quilt' || k === 'forge' || k === 'neoforge'; // под OptiFine-ядро Forge/Fabric-моды не ставятся
 const FORGEOF = 'forgeof'; // вкладка выбора версий: Forge + OptiFine в одной сборке
 const loaderSupports = (loader, mc) => loader === FORGEOF ? loaderSupports('forge', mc) && loaderSupports('optifine', mc) : loader === 'vanilla' || !S.loaders || !S.loaders[loader] || !S.loaders[loader].length || S.loaders[loader].includes(mc);
 const TYPES = [
@@ -446,7 +446,7 @@ async function openVersionPicker(anchor, up = true) {
         <input class="field" id="vpq" placeholder="Найти версию…" value="${esc(q)}" />
         <div class="tools">
           <div class="seg" id="vpType"><button data-t="r" class="${!snaps ? 'on' : ''}">Релизы</button><button data-t="s" class="${snaps ? 'on' : ''}">Снапшоты</button></div>
-          <div class="vp-loaders" id="vpLoader">${[[...LOADER_LIST.slice(0, 4)], [LOADER_LIST[4], [FORGEOF, 'Forge+OptiFine']]].map((row) => `<div class="seg">${row.map(([id, l]) => `<button data-l="${id}" class="${loader === id ? 'on' : ''}">${l}</button>`).join('')}</div>`).join('')}</div>
+          <div class="vp-loaders" id="vpLoader">${[[...LOADER_LIST.slice(0, 4)], [LOADER_LIST[4], LOADER_LIST[5], [FORGEOF, 'Forge+OptiFine']]].map((row) => `<div class="seg">${row.map(([id, l]) => `<button data-l="${id}" class="${loader === id ? 'on' : ''}">${l}</button>`).join('')}</div>`).join('')}</div>
         </div>
         <div class="list">${listHtml()}</div>
       </div>`;
@@ -663,7 +663,7 @@ async function login() {
 // ───────────── Установленные версии (вкладка на главной) ─────────────
 let homeTab = null;          // 'installed' | 'latest' — null: выберется само при первом показе
 let homeShowAll = false;
-let homeFilter = 'all';      // all | vanilla | fabric | forge | neoforge | optifine | instance
+let homeFilter = 'all';      // all | vanilla | fabric | quilt | forge | neoforge | optifine | instance
 const HOME_INSTALLED_LIMIT = 6;
 const SORTS = {
   recent: 'Недавно играл',
@@ -713,7 +713,7 @@ const sizeText = (key) => (S.sizes && S.sizes[key] != null ? fmtB(S.sizes[key]) 
 function instFilterHtml(all) {
   const cats = {};
   all.forEach((it) => { cats[catOf(it)] = (cats[catOf(it)] || 0) + 1; });
-  const order = ['vanilla', 'fabric', 'forge', 'neoforge', 'optifine', 'instance'].filter((c) => cats[c]);
+  const order = ['vanilla', 'fabric', 'quilt', 'forge', 'neoforge', 'optifine', 'instance'].filter((c) => cats[c]);
   const filters = order.length < 2 ? '' : `<div class="inst-filter">${[['all', 'Все', all.length], ...order.map((c) => [c, c === 'instance' ? 'Сборки' : LOADER_NAME[c], cats[c]])].map(([id, l, n]) => `<button data-f="${id}" class="${homeFilter === id ? 'on' : ''}">${l}<em>${n}</em></button>`).join('')}</div>`;
   const sort = all.length > 1 ? `<button class="inst-sort" id="instSort" title="Сортировка">${icon('sort')}<span>${SORTS[S.settings.instSort] || SORTS.recent}</span></button>` : '';
   return `<div class="inst-bar">${filters || '<span></span>'}${sort}</div>`;
@@ -1516,7 +1516,7 @@ function renderSearch() {
     <div class="filters">
       <div class="search-box">${icon('search')}<input class="field" id="sq" placeholder="${isOF ? 'Например: I5 или 1.19' : 'Поиск…'}" value="${esc(st.query)}" /></div>
       <select class="field" id="sv"><option value="">Любая версия</option>${releases.map((v) => `<option ${st.mc === v.id ? 'selected' : ''}>${esc(v.id)}</option>`).join('')}</select>
-      ${st.type === 'mod' && st.source !== 'optifine' ? `<select class="field" id="sl">${['fabric', 'forge', 'neoforge', 'quilt'].map((l) => `<option value="${l}" ${st.loader === l ? 'selected' : ''}>${LOADER_NAME[l] || 'Quilt'}</option>`).join('')}</select>` : ''}
+      ${st.type === 'mod' && st.source !== 'optifine' ? `<select class="field" id="sl">${['fabric', 'quilt', 'forge', 'neoforge'].map((l) => `<option value="${l}" ${st.loader === l ? 'selected' : ''}>${LOADER_NAME[l]}</option>`).join('')}</select>` : ''}
       ${sortable ? `<select class="field" id="ss">${[['relevance', 'По релевантности'], ['downloads', 'По загрузкам'], ['updated', 'По обновлению'], ['newest', 'Новые']].map(([v, l]) => `<option value="${v}" ${st.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>` : ''}
       ${srcs.length > 1 ? `<div class="seg" id="src">${srcs.map((x) => `<button data-s="${x}" class="${st.source === x ? 'on' : ''}">${SOURCE_LABEL[x]}</button>`).join('')}</div>` : ''}
     </div>
