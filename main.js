@@ -1,4 +1,4 @@
-// RUBIX Launcher 1.2.3
+// RUBIX Launcher 1.3.0
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -711,8 +711,31 @@ async function finishLogin(xbox) {
 }
 // Без окна входа: только сессия в памяти или refresh-токен. Нужен для фоновой синхронизации скина.
 const isEly = () => !!(settings.account && settings.account.type === 'elyby');
+const isOffline = () => !!(settings.account && settings.account.type === 'offline');
+// Офлайн-аккаунт: только ник, без проверки на серверах. UUID считается так же, как у серверов и других лаунчеров
+// (UUID v3 от строки «OfflinePlayer:ник»), поэтому миры и инвентарь на офлайн-серверах не теряются.
+const OFFLINE_NAME = /^[A-Za-z0-9_]{3,16}$/;
+function offlineUuid(name) {
+  const h = require('crypto').createHash('md5').update('OfflinePlayer:' + name, 'utf8').digest();
+  h[6] = (h[6] & 0x0f) | 0x30;
+  h[8] = (h[8] & 0x3f) | 0x80;
+  return h.toString('hex');
+}
+function getOfflineAuth() {
+  const acc = settings.account;
+  const rnd = () => require('crypto').randomUUID().replace(/-/g, '');
+  return { access_token: rnd(), client_token: rnd(), uuid: acc.uuid || offlineUuid(acc.name), name: acc.name, user_properties: '{}', meta: { type: 'mojang', demo: false } };
+}
+ipcMain.handle('auth:offline', (_e, { name } = {}) => {
+  name = String(name || '').trim();
+  if (!OFFLINE_NAME.test(name)) return { ok: false, error: 'Ник: от 3 до 16 символов, только латинские буквы, цифры и _.' };
+  settings.account = { type: 'offline', name, uuid: offlineUuid(name) };
+  session = null;
+  saveSettings();
+  return { ok: true, account: { type: 'offline', name, uuid: settings.account.uuid } };
+});
 async function getMcSilent() {
-  if (isEly()) return null;
+  if (isEly() || isOffline()) return null;
   if (session && Date.now() - session.at < 60 * 60 * 1000) return session.mc;
   if (settings.account && settings.account.refresh) {
     try {
@@ -724,7 +747,7 @@ async function getMcSilent() {
   return null;
 }
 async function getMc() {
-  if (isEly()) throw new Error('Для этого действия нужен лицензионный аккаунт Microsoft.');
+  if (isEly() || isOffline()) throw new Error('Для этого действия нужен лицензионный аккаунт Microsoft.');
   return (await getMcSilent()) || loginInteractive();
 }
 ipcMain.handle('auth:login', async () => {
@@ -1123,7 +1146,7 @@ ipcMain.handle('game:play', async (_e, sel) => {
 
     rpc.set(baseActivity({ details: 'Готовится к запуску', state: rpcLabel(r) }));
     tracker.setStage('Вход в аккаунт', { indeterminate: true });
-    const auth = isEly() ? await getElyAuth() : await getMc();
+    const auth = isEly() ? await getElyAuth() : isOffline() ? getOfflineAuth() : await getMc();
     let elyAgent = null;
     if (isEly()) elyAgent = `-javaagent:${await ensureAuthlib(tracker)}=${ELY_ALI}`;
 
@@ -1288,6 +1311,7 @@ const texId = (url) => String(url || '').split('/').pop();
 const isPng = (b) => b.length > 24 && b.readUInt32BE(0) === 0x89504e47;
 
 ipcMain.handle('skins:apply', async (_e, id) => {
+  if (isOffline()) return { ok: false, error: 'Офлайн-аккаунт не привязан к серверам скинов, поэтому в игре будет стандартный скин. Войди через Microsoft или Ely.by, чтобы сменить его.' };
   if (isEly()) return { ok: false, error: 'Для аккаунта Ely.by скин меняется на сайте ely.by (Профиль → Скин). В лаунчере он подтянется сам.' };
   try {
     const auth = await getMc();
@@ -1333,6 +1357,7 @@ async function capeDataUrl(url) {
   return d;
 }
 ipcMain.handle('capes:list', async () => {
+  if (isOffline()) return { ok: false, offline: true, error: 'Плащи доступны только с лицензионным аккаунтом Microsoft.' };
   if (isEly()) return { ok: false, ely: true, error: 'Плащи Ely.by выбираются на сайте ely.by.' };
   try {
     const auth = await getMcSilent();
@@ -1394,6 +1419,7 @@ async function syncMicrosoftSkin() {
 }
 ipcMain.handle('skins:sync', async (_e, { force } = {}) => {
   if (!force && Date.now() - lastSkinSync < 60 * 1000) return { ok: true, skipped: true, activeSkin: settings.activeSkin };
+  if (isOffline()) return { ok: true, skipped: true, activeSkin: settings.activeSkin };
   try {
     return isEly() ? await syncElySkin() : await syncMicrosoftSkin();
   } catch (e) {
@@ -1666,6 +1692,137 @@ ipcMain.handle('content:list', (_e, sel) => {
     }
     return { ok: true, items };
   } catch (e) { return { ok: false, error: String(e.message || e) }; }
+});
+// ── Подробности об установленном файле (кнопка «Инфо» в «Контенте») ──
+const PACK_FORMATS = { 1: '1.6–1.8.9', 2: '1.9–1.10.2', 3: '1.11–1.12.2', 4: '1.13–1.14.4', 5: '1.15–1.16.1', 6: '1.16.2–1.16.5', 7: '1.17–1.17.1', 8: '1.18–1.18.2', 9: '1.19–1.19.2', 12: '1.19.3', 13: '1.19.4', 15: '1.20–1.20.1', 18: '1.20.2', 22: '1.20.3–1.20.4', 32: '1.20.5–1.20.6', 34: '1.21–1.21.1', 42: '1.21.2–1.21.3', 46: '1.21.4' };
+const cut = (t, n = 700) => { t = String(t || '').replace(/\r/g, '').trim(); return t.length > n ? t.slice(0, n).trim() + '…' : t; };
+// текст из JSON-описания пака (строка, объект или список компонентов), без цветовых кодов §
+function flatText(c) {
+  if (c == null) return '';
+  if (typeof c === 'string') return c;
+  if (Array.isArray(c)) return c.map(flatText).join('');
+  return String(c.text || '') + flatText(c.extra);
+}
+function readModDetails(file) {
+  const d = {};
+  try {
+    const zip = new AdmZip(file);
+    const fab = zip.getEntry('fabric.mod.json') || zip.getEntry('quilt.mod.json');
+    if (fab) {
+      const j = JSON.parse(fab.getData().toString('utf8').replace(/^\uFEFF/, ''));
+      const q = j.quilt_loader && j.quilt_loader.metadata;
+      const meta = q || j;
+      d.loader = q ? 'Quilt' : 'Fabric';
+      d.id = (q ? j.quilt_loader.id : j.id) || '';
+      d.name = meta.name || d.id;
+      d.version = (q ? j.quilt_loader.version : j.version) || '';
+      const au = meta.authors || meta.contributors || [];
+      d.authors = (Array.isArray(au) ? au : Object.keys(au)).map((a) => (typeof a === 'string' ? a : a.name)).filter(Boolean);
+      d.description = cut(meta.description);
+      d.license = [].concat(meta.license || []).join(', ');
+      const c = meta.contact || {};
+      d.homepage = c.homepage || c.sources || '';
+      const dep = (q ? j.quilt_loader.depends : j.depends) || {};
+      const mc = q ? (dep.find && dep.find((x) => (x.id || x) === 'minecraft')) : dep.minecraft;
+      if (mc) d.mcRange = [].concat(typeof mc === 'object' && !Array.isArray(mc) ? (mc.versions || '') : mc).join(' или ');
+      return d;
+    }
+    const toml = zip.getEntry('META-INF/neoforge.mods.toml') || zip.getEntry('META-INF/mods.toml');
+    if (toml) {
+      const t = toml.getData().toString('utf8');
+      d.loader = zip.getEntry('META-INF/neoforge.mods.toml') ? 'NeoForge' : 'Forge';
+      const g = (k) => { const r = t.match(new RegExp('^\\s*' + k + "\\s*=\\s*(?:'''([\\s\\S]*?)'''|\"\"\"([\\s\\S]*?)\"\"\"|[\"']([^\"']*)[\"'])", 'm')); return r ? (r[1] ?? r[2] ?? r[3] ?? '') : ''; };
+      d.id = g('modId'); d.name = g('displayName') || d.id; d.version = g('version');
+      if (/\$\{/.test(d.version)) {
+        const mf = zip.getEntry('META-INF/MANIFEST.MF');
+        const r = mf && mf.getData().toString('utf8').match(/Implementation-Version:\s*(\S+)/);
+        d.version = r ? r[1] : '';
+      }
+      d.authors = g('authors') ? g('authors').split(/\s*,\s*/) : [];
+      d.description = cut(g('description'));
+      d.license = g('license');
+      d.homepage = g('displayURL');
+      return d;
+    }
+    const old = zip.getEntry('mcmod.info');
+    if (old) {
+      let j = JSON.parse(old.getData().toString('utf8').replace(/^\uFEFF/, ''));
+      j = (Array.isArray(j) ? j : j.modList || [j])[0] || {};
+      d.loader = 'Forge';
+      d.id = j.modid || ''; d.name = j.name || d.id; d.version = j.version || '';
+      d.authors = [].concat(j.authorList || j.authors || []);
+      d.description = cut(j.description); d.homepage = j.url || '';
+      if (j.mcversion) d.mcRange = j.mcversion;
+    }
+  } catch (e) { /* нестандартный jar — покажем только данные файла */ }
+  return d;
+}
+function readPackDetails(full, isDir) {
+  const d = {};
+  try {
+    let mcmeta = null;
+    if (isDir) { const f = path.join(full, 'pack.mcmeta'); if (exists(f)) mcmeta = fs.readFileSync(f, 'utf8'); }
+    else { const e = new AdmZip(full).getEntry('pack.mcmeta'); if (e) mcmeta = e.getData().toString('utf8'); }
+    if (mcmeta) {
+      const p = (JSON.parse(mcmeta.replace(/^\uFEFF/, '')).pack) || {};
+      d.description = cut(flatText(p.description).replace(/§./g, ''));
+      const f = p.pack_format != null ? p.pack_format : p.min_format;
+      if (f != null) d.packFormat = f + (PACK_FORMATS[f] ? ` (${PACK_FORMATS[f]})` : '');
+    }
+  } catch (e) { /* без pack.mcmeta или битый — это нормально для шейдеров */ }
+  return d;
+}
+function dirSizeCapped(dir, cap = 20000) {
+  let total = 0, n = 0;
+  const walk = (p) => {
+    for (const e of fs.readdirSync(p, { withFileTypes: true })) {
+      if (++n > cap) return;
+      const f = path.join(p, e.name);
+      if (e.isDirectory()) walk(f); else { try { total += fs.statSync(f).size; } catch (x) { /* пропускаем */ } }
+    }
+  };
+  try { walk(dir); } catch (e) { /* пропускаем */ }
+  return total;
+}
+ipcMain.handle('content:info', async (_e, { sel, type, file }) => {
+  try {
+    const full = safeContentFile(sel, type, file);
+    const st = fs.statSync(full);
+    const isDir = st.isDirectory();
+    const clean = file.replace(/\.disabled$/i, '');
+    const info = {
+      type, file, path: full, enabled: !/\.disabled$/i.test(file), isDir,
+      size: isDir ? dirSizeCapped(full) : st.size, modified: st.mtimeMs,
+      details: type === 'mod' ? (st.size < 120 * 1024 * 1024 ? readModDetails(full) : {}) : readPackDetails(full, isDir),
+      remote: null,
+    };
+    // откуда проект: сначала из манифеста установки, потом по хэшу файла в Modrinth
+    for (const [key, v] of Object.entries(readManifest(useGameDir(sel)))) {
+      if (v.type === type && v.file === clean) {
+        const i = key.indexOf(':'); info.remote = { source: key.slice(0, i), id: key.slice(i + 1) };
+        break;
+      }
+    }
+    if ((!info.remote || info.remote.source === 'inside') && !isDir && st.size < 300 * 1024 * 1024) {
+      try {
+        const ck = `${full}|${st.mtimeMs}|${st.size}`;
+        if (!sha1Cache.has(ck)) sha1Cache.set(ck, await sha1File(full));
+        const h = sha1Cache.get(ck);
+        if (!mrHashCache.has(h) || mrHashCache.get(h) === undefined) {
+          const r = await fetch(`${MR}/version_file/${h}?algorithm=sha1`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
+          if (r.ok) mrHashCache.set(h, (await r.json()).project_id || null);
+          else if (r.status === 404) mrHashCache.set(h, null);
+        }
+        if (mrHashCache.get(h)) info.remote = { source: 'modrinth', id: mrHashCache.get(h) };
+      } catch (e) { /* нет сети — обойдёмся данными из файла */ }
+    }
+    if (info.remote) {
+      const { source, id } = info.remote;
+      info.remote.url = source === 'modrinth' ? `https://modrinth.com/project/${encodeURIComponent(id)}` : source === 'curseforge' ? `https://www.curseforge.com/projects/${encodeURIComponent(id)}` : null;
+      if (source !== 'modrinth' && source !== 'curseforge') info.remote = null;
+    }
+    return { ok: true, info };
+  } catch (e) { return { ok: false, error: String(e && e.message ? e.message : e) }; }
 });
 ipcMain.handle('content:toggle', (_e, { sel, type, file }) => {
   try {

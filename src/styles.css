@@ -1,4 +1,4 @@
-/* RUBIX Launcher 1.2.3 */
+/* RUBIX Launcher 1.3.0 */
 :root {
   --bg: #0c0709;
   --bg-2: #130b0e;
@@ -710,3 +710,15 @@ html.lowend .shadow, html.lowend .sv-shadow { display: none !important; }
 .win-ctl { align-items: center; justify-content: center; padding: 3px; gap: 3px; height: 38px; }
 .win-ctl button { width: 38px; height: 30px; padding: 0; line-height: 0; display: flex; align-items: center; justify-content: center; }
 .win-ctl .ico { width: 17px; height: 17px; display: block; }
+
+/* ── 1.3.0: кнопка «Инфо» в «Контенте» ── */
+.ct-info { width: 38px; height: 38px; padding: 0; justify-content: center; color: var(--muted); }
+.ct-info:hover { color: var(--accent-light); border-color: rgba(var(--accent-rgb), .5); }
+.ct-info .ico { width: 18px; height: 18px; }
+.ci-sec { margin: 4px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+#ciBody .im-desc { max-height: 160px; }
+
+/* ── 1.3.0: подвал списка версий («на диске», «Показать все») на тёмной подложке ── */
+.inst-sum { display: inline-flex; align-items: center; flex-wrap: wrap; padding: 7px 16px; border-radius: 99px; background: var(--bg-chip); border: 1px solid var(--line); }
+.inst-more { background: var(--bg-chip); color: var(--text); }
+.inst-more:hover { background: rgba(18, 18, 30, .78); }

@@ -1,4 +1,4 @@
-// RUBIX Launcher 1.2.3
+// RUBIX Launcher 1.3.0
 'use strict';
 const api = window.rubix;
 const $ = (s, r = document) => r.querySelector(s);
@@ -534,7 +534,7 @@ function go(page) {
 }
 
 // ───────────── Аккаунт ─────────────
-const ACC_KIND = { microsoft: 'Microsoft', elyby: 'Ely.by' };
+const ACC_KIND = { microsoft: 'Microsoft', elyby: 'Ely.by', offline: 'Офлайн-аккаунт' };
 function renderAccount() {
   const a = S.settings.account;
   const box = $('#account');
@@ -545,7 +545,9 @@ function renderAccount() {
   }
   const ely = a.type === 'elyby';
   // у Ely.by голову рисуем из скина: у их аккаунтов другие UUID, чем у Mojang
-  const avatar = ely
+  const avatar = a.type === 'offline'
+    ? `<img id="accImg" src="../assets/avatar.png" alt="" />`
+    : ely
     ? `<span class="acc-head" style="--s:40px;--skin:url('https://skinsystem.ely.by/skins/${encodeURIComponent(a.name)}.png')"><i></i></span>`
     : `<img id="accImg" src="https://mc-heads.net/avatar/${esc(a.uuid)}/64" alt="" />`;
   box.innerHTML = `<button class="account-btn" id="accBtn">${avatar}<b>${esc(a.name)}</b><i data-icon="chevron"></i></button>`;
@@ -557,7 +559,7 @@ function renderAccount() {
     if (v === 'out') { await api.invoke('auth:logout'); S.settings.account = null; renderAccount(); toast('Вы вышли из аккаунта', 'ok'); }
   };
 }
-// Выбор способа входа: лицензия Microsoft или Ely.by
+// Выбор способа входа: лицензия Microsoft, Ely.by или просто ник (офлайн)
 function chooseProvider() {
   return new Promise((resolve) => {
     openOverlay((ov, close) => {
@@ -567,6 +569,7 @@ function chooseProvider() {
         <div class="prov-list">
           <button class="prov" data-v="microsoft"><b>Microsoft</b><span>Лицензионный аккаунт Minecraft</span></button>
           <button class="prov" data-v="elyby"><b>Ely.by</b><span>Аккаунт Ely.by со своей системой скинов</span></button>
+          <button class="prov" data-v="offline"><b>Офлайн-аккаунт</b><span>Просто ник, без регистрации и интернета. Для одиночной игры и серверов без проверки лицензии</span></button>
         </div>
         <div class="foot"><button class="btn" data-v="">Отмена</button></div></div>`;
       ov.appendChild(bg);
@@ -575,6 +578,38 @@ function chooseProvider() {
         if (b) { close(); resolve(b.dataset.v || null); }
         else if (e.target === bg) { close(); resolve(null); }
       });
+    });
+  });
+}
+async function loginOffline() {
+  return new Promise((resolve) => {
+    openOverlay((ov, close) => {
+      const bg = document.createElement('div');
+      bg.className = 'modal-bg';
+      const prev = S.settings.account && S.settings.account.type === 'offline' ? S.settings.account.name : '';
+      bg.innerHTML = `<div class="modal"><h3>Офлайн-аккаунт</h3><p>Придумай ник: от 3 до 16 символов, латинские буквы, цифры и «_». Регистрироваться не нужно.</p>
+        <div class="form">
+          <input class="field" id="offName" placeholder="Ник" maxlength="16" autocomplete="off" spellcheck="false" value="${esc(prev)}" />
+          <div class="form-err" id="offErr"></div>
+        </div>
+        <p class="muted" style="font-size:12px;margin-bottom:14px">Офлайн-ник не подтверждается серверами Mojang: на серверах с проверкой лицензии (online-mode) зайти не получится, а скин и плащ будут стандартными.</p>
+        <div class="foot"><span class="grow"></span><button class="btn" data-x>Отмена</button><button class="btn primary" id="offGo">Играть</button></div></div>`;
+      ov.appendChild(bg);
+      const name = $('#offName', bg), err = $('#offErr', bg), go = $('#offGo', bg);
+      name.focus(); name.select();
+      const done = (v) => { close(); resolve(v); };
+      bg.addEventListener('click', (e) => { if (e.target === bg || e.target.closest('[data-x]')) done(false); });
+      const submit = async () => {
+        err.textContent = '';
+        const v = name.value.trim();
+        if (!/^[A-Za-z0-9_]{3,16}$/.test(v)) { err.textContent = 'Ник: от 3 до 16 символов, только латинские буквы, цифры и _.'; return; }
+        const r = await api.invoke('auth:offline', { name: v });
+        if (!r.ok) { err.textContent = r.error || 'Не удалось сохранить ник'; return; }
+        S.settings.account = r.account; renderAccount(); toast('Привет, ' + r.account.name + '!', 'ok');
+        done(true);
+      };
+      go.onclick = submit;
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
     });
   });
 }
@@ -615,6 +650,7 @@ async function login() {
   const kind = await chooseProvider();
   if (!kind) return false;
   if (kind === 'elyby') return loginEly();
+  if (kind === 'offline') return loginOffline();
   toast('Открываю окно входа Microsoft…', 'ok', 2500);
   const r = await api.invoke('auth:login');
   if (r.ok) { S.settings.account = r.account; renderAccount(); toast('Привет, ' + r.account.name + '!', 'ok'); syncSkin({ force: true }); }
@@ -1403,7 +1439,7 @@ async function openSkinEditor(skin) {
   // плащи аккаунта
   const r = await api.invoke('capes:list');
   if (!$('#smCapes')) return; // окно уже закрыли
-  if (!r.ok) capeMsg = r.ely ? r.error : r.noAuth || !S.settings.account ? 'Войди в аккаунт Microsoft, чтобы выбрать плащ.' : 'Не удалось получить плащи: ' + r.error;
+  if (!r.ok) capeMsg = r.ely || r.offline ? r.error : r.noAuth || !S.settings.account ? 'Войди в аккаунт Microsoft, чтобы выбрать плащ.' : 'Не удалось получить плащи: ' + r.error;
   else {
     capes = r.capes;
     await Promise.all(capes.map(async (c) => { capeImgs[c.id] = await loadImg(c.dataUrl); }));
@@ -1420,8 +1456,8 @@ async function renderSkins(noSync) {
   if (!noSync) syncSkin();
   const el = $('#page-skins');
   el.innerHTML = `
-    <div class="skin-head"><div class="page-head"><h1>Скины</h1><p>Текущий скин подтягивается с аккаунта (Microsoft или Ely.by) автоматически. Свои PNG 64×64 можно добавить и применить одним кликом.</p></div>
-    ${S.settings.account ? `<button class="btn" id="skinSync">${icon('download')}Обновить из ${S.settings.account.type === 'elyby' ? 'Ely.by' : 'Microsoft'}</button>` : ''}</div>
+    <div class="skin-head"><div class="page-head"><h1>Скины</h1><p>Текущий скин подтягивается с аккаунта (Microsoft или Ely.by) автоматически. У офлайн-аккаунта в игре стандартный скин. Свои PNG 64×64 можно добавить и применить одним кликом.</p></div>
+    ${S.settings.account && S.settings.account.type !== 'offline' ? `<button class="btn" id="skinSync">${icon('download')}Обновить из ${S.settings.account.type === 'elyby' ? 'Ely.by' : 'Microsoft'}</button>` : ''}</div>
     <div class="skin-grid">
       ${S.skins.map((s) => `
         <div class="skin-item ${S.settings.activeSkin === s.id ? 'active' : ''}" data-id="${esc(s.id)}">
@@ -1781,6 +1817,72 @@ async function loadContent() {
   if (r.ok) ct.items = r.items; else { ct.items = []; ct.error = r.error; }
   drawContent();
 }
+// Окно «Инфо» у файла в «Контенте»: данные из самого файла, а если проект опознан — ещё и с Modrinth / CurseForge
+const CT_KIND = { mod: 'Мод', resourcepack: 'Ресурс-пак', shader: 'Шейдер-пак' };
+async function showContentInfo(it) {
+  const fmtDate = (d) => { try { return new Date(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { return ''; } };
+  const row = (k, v) => (v ? `<span>${k}</span><b>${esc(v)}</b>` : '');
+  const kvHtml = (arr) => { const h = arr.join(''); return h ? `<div class="ii-kv">${h}</div>` : ''; };
+  const sel = (id) => document.querySelector(id);
+  openOverlay((ov, close) => {
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal info-modal">
+      <div class="im-head">
+        <span class="im-ico">${it.icon ? `<img src="${esc(it.icon)}" alt="" style="image-rendering:pixelated" />` : icon(CT_ICON[it.type] || 'puzzle')}</span>
+        <div class="im-t"><h3>${esc(it.title)}</h3><div class="im-tags"><i class="tag">${CT_KIND[it.type] || 'Файл'}</i>${it.enabled ? '' : '<i class="tag warn">Выключен</i>'}${it.version ? `<i class="tag mute">${esc(it.version)}</i>` : ''}</div></div>
+      </div>
+      <div id="ciBody"><span class="muted" style="font-size:13px">Читаю файл…</span></div>
+      <div id="ciRemote"></div>
+      <div class="foot"><button class="btn" id="ciReveal" style="display:none">Показать в папке</button><button class="btn" id="ciPage" style="display:none">Страница проекта</button><i class="grow"></i><button class="btn" data-v="">Закрыть</button></div></div>`;
+    ov.appendChild(bg);
+    paintIcons(bg);
+    bg.addEventListener('click', (e) => { if (e.target === bg || e.target.closest('[data-v]')) close(); });
+    const body = bg.querySelector('#ciBody'), rem = bg.querySelector('#ciRemote');
+    api.invoke('content:info', { sel: S.selection, type: it.type, file: it.file }).then((r) => {
+      if (!body.isConnected) return;
+      if (!r || !r.ok) { body.innerHTML = `<span class="muted">Не удалось прочитать файл: ${esc((r && r.error) || '')}</span>`; return; }
+      const x = r.info, d = x.details || {};
+      body.innerHTML = (d.description ? `<div class="im-desc">${esc(d.description)}</div>` : '') + kvHtml([
+        row('Название', d.name && d.name !== it.title ? d.name : ''),
+        row('Версия', d.version || it.version),
+        row('ID мода', d.id),
+        row('Загрузчик', d.loader),
+        row('Для игры', d.mcRange),
+        row('Формат пака', d.packFormat),
+        row('Авторы', (d.authors || []).slice(0, 6).join(', ') || it.author),
+        row('Лицензия', d.license),
+        row('Файл', x.file),
+        row(x.isDir ? 'Размер (папка)' : 'Размер', x.size ? fmtSize(x.size) : ''),
+        row('Изменён', fmtDate(x.modified)),
+        row('Статус', x.enabled ? 'Включён' : 'Выключен'),
+      ]);
+      const rv = bg.querySelector('#ciReveal');
+      rv.style.display = ''; rv.onclick = () => api.invoke('file:reveal', x.path);
+      const page = d.homepage && /^https?:\/\//i.test(d.homepage) ? d.homepage : '';
+      const url = (x.remote && x.remote.url) || page;
+      if (url) { const pb = bg.querySelector('#ciPage'); pb.style.display = ''; pb.onclick = () => api.invoke('shell:openUrl', url); }
+      if (x.remote) {
+        const label = x.remote.source === 'modrinth' ? 'Modrinth' : 'CurseForge';
+        rem.innerHTML = `<div class="ci-sec">На ${label}</div><div id="ciRemBody"><span class="muted" style="font-size:13px">Загружаю…</span></div>`;
+        api.invoke('projects:info', { source: x.remote.source, id: x.remote.id }).then((pr) => {
+          const box = rem.querySelector('#ciRemBody');
+          if (!box) return;
+          if (!pr || !pr.ok) { box.innerHTML = '<span class="muted" style="font-size:13px">Не удалось загрузить данные проекта.</span>'; return; }
+          const p = pr.info, cats = (p.categories || []).slice(0, 8);
+          box.innerHTML = kvHtml([
+            row('Загрузки', p.downloads != null ? fmtNum(p.downloads) : ''),
+            row('Подписчики', p.followers ? fmtNum(p.followers) : ''),
+            row('Версии игры', p.versions),
+            row('Загрузчики', (p.loaders || []).join(', ')),
+            row('Обновлено', p.updated ? fmtDate(p.updated) : ''),
+            row('Лицензия', p.license),
+          ]) + (cats.length ? `<div class="im-tags ii-cats">${cats.map((c) => `<i class="tag mute">${esc(c)}</i>`).join('')}</div>` : '');
+        }).catch(() => {});
+      }
+    }).catch(() => { if (body.isConnected) body.innerHTML = '<span class="muted">Не удалось прочитать файл.</span>'; });
+  });
+}
 function drawContent() {
   const ct = S.content;
   const list = $('#ctList'), tabs = $('#ctTabs');
@@ -1803,12 +1905,14 @@ function drawContent() {
       <div class="ct-name"><b>${esc(it.title)}</b><span>${esc(it.author)}</span></div>
       <div class="ct-ver"><b>${esc(it.version || '—')}</b><span title="${esc(it.file)}">${esc(it.file)}${it.size ? ' · ' + fmtSize(it.size) : ''}</span></div>
       <div class="ct-act">
+        <button class="btn ct-info" data-a="info" title="Информация" aria-label="Информация">${icon('info')}</button>
         <button class="toggle ${it.enabled ? 'on' : ''}" data-a="tg" role="switch" aria-checked="${it.enabled}" title="${it.enabled ? 'Выключить' : 'Включить'}"></button>
         <button class="btn ct-del" data-a="del" title="Удалить">${icon('trash')}</button>
       </div>
     </div>`).join('');
   $$('.ct-row', list).forEach((row) => {
     const it = rows[+row.dataset.n];
+    $('[data-a=info]', row).onclick = () => showContentInfo(it);
     $('[data-a=tg]', row).onclick = async () => {
       const r = await api.invoke('content:toggle', { sel: S.selection, type: it.type, file: it.file });
       if (!r.ok) return toast(r.error, 'error', 4000);
@@ -1854,7 +1958,7 @@ function renderSettings() {
       ${row('Сворачивать при запуске игры', 'Лаунчер вернётся, когда игра закроется.', `<button class="toggle ${s.minimizeOnLaunch ? 'on' : ''}" data-tg="minimizeOnLaunch" role="switch" aria-checked="${!!s.minimizeOnLaunch}"></button>`)}
     </div>
     <div class="set-group"><h3>Аккаунт</h3>
-      ${row(s.account ? esc(s.account.name) : 'Не выполнен вход', s.account ? (s.account.type === 'elyby' ? 'Аккаунт Ely.by.' : 'Microsoft-аккаунт с лицензией Minecraft.') : 'Войди через Microsoft или Ely.by, чтобы играть.', s.account ? `<button class="btn danger" id="setLogout">Выйти</button>` : `<button class="btn primary" id="setLogin">Войти</button>`)}
+      ${row(s.account ? esc(s.account.name) : 'Не выполнен вход', s.account ? (s.account.type === 'elyby' ? 'Аккаунт Ely.by.' : s.account.type === 'offline' ? 'Офлайн-аккаунт: только ник, без проверки лицензии.' : 'Microsoft-аккаунт с лицензией Minecraft.') : 'Войди через Microsoft, Ely.by или просто по нику, чтобы играть.', s.account ? `<button class="btn danger" id="setLogout">Выйти</button>` : `<button class="btn primary" id="setLogin">Войти</button>`)}
     </div>`;
   } else if (tab === 'game') {
     const maxRam = Math.max(4096, Math.floor((S.sys.totalMemMB - 1536) / 512) * 512);
