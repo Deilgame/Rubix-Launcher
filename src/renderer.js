@@ -1,4 +1,4 @@
-// RUBIX Launcher 1.3.1
+// RUBIX Launcher 1.3.2
 'use strict';
 const api = window.rubix;
 const $ = (s, r = document) => r.querySelector(s);
@@ -2057,45 +2057,92 @@ const updLabel = (u) => ({
   installing: 'Устанавливаю обновление, лаунчер перезапустится…',
   error: 'Не удалось проверить: ' + (u.error || 'неизвестная ошибка'),
 }[u.status] || '');
+// Кнопка «Обновить» в шапке: видна только пока есть доступное обновление (проверка раз в час не заставляет её мигать)
+function drawUpdBtn() {
+  const u = S.update;
+  if (u.status === 'available' || u.status === 'downloading' || u.status === 'ready') S.updAvail = { version: u.version, manual: !!u.manual };
+  else if (u.status === 'latest' || u.status === 'installing') S.updAvail = null;
+  const box = $('#updBtnBox'); if (!box) return;
+  const av = S.updAvail;
+  if (!av) { box.innerHTML = ''; return; }
+  const busy = u.status === 'downloading' || u.status === 'ready';
+  if (!box.firstElementChild) {
+    box.innerHTML = `<button class="upd-btn" id="updBtn" title="">${icon('download')}<span></span></button>`;
+    paintIcons(box);
+    $('#updBtn').onclick = () => {
+      const cur = S.update;
+      if (S.updAvail && S.updAvail.manual) { api.invoke('shell:openUrl', 'https://github.com/Deilgame/Rubix-Launcher/releases/latest'); return; }
+      S.updHidden = null; // плашку закрывали кнопкой «Позже»: открываем снова
+      if (cur.status === 'available' || cur.status === 'downloading' || cur.status === 'ready') drawUpdate();
+      else api.invoke('update:check');
+    };
+  }
+  $('#updBtn span', box).textContent = u.status === 'downloading' ? `Скачиваю ${u.percent || 0}%` : u.status === 'ready' ? 'Установить' : 'Обновить';
+  $('#updBtn', box).title = av.version ? `Доступна версия ${av.version}` : 'Доступно обновление';
+  $('#updBtn', box).classList.toggle('busy', busy);
+}
+const fmtSpeed = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' МБ/с' : n > 0 ? Math.max(1, Math.round(n / 1024)) + ' КБ/с' : '—');
 function drawUpdate() {
+  drawUpdBtn();
   const u = S.update;
   const old = $('#updBar'); if (old) old.remove();
   let box = $('#updModal');
   const live = !u.manual && ['available', 'downloading', 'ready', 'installing'].includes(u.status);
   const show = live && !(u.status === 'available' && S.updHidden === u.version);
-  if (!show) { if (box) { box.classList.add('out'); setTimeout(() => box.remove(), 200); } }
+  if (!show) { if (box) { box.classList.add('out'); setTimeout(() => { if (box.classList.contains('out')) box.remove(); }, 200); } }
   else {
     const fresh = !box || box.classList.contains('out');
-    if (fresh) { if (box) box.remove(); box = document.createElement('div'); box.id = 'updModal'; box.className = 'upd-back'; document.body.appendChild(box); }
-    const pct = u.percent || 0;
-    const head = u.status === 'available' ? 'Доступно обновление' : u.status === 'downloading' ? 'Скачиваю обновление' : u.status === 'installing' ? 'Устанавливаю обновление' : 'Обновление готово';
-    let body;
-    if (u.status === 'available') {
-      body = `${u.notes ? `<div class="upd-notes">${esc(u.notes)}</div>` : '<p class="upd-sub">Новая версия лаунчера уже ждёт вас. Обновление займёт меньше минуты, лаунчер перезапустится сам.</p>'}
-        <div class="upd-actions"><button class="btn primary lg" id="updGo">Обновить сейчас</button><button class="btn lg" id="updLater">Позже</button></div>`;
-    } else if (u.status === 'downloading') {
-      body = `<div class="upd-progress"><i style="width:${pct}%"></i></div><div class="upd-pct">${pct}%</div><p class="upd-sub">Не закрывайте лаунчер. После загрузки он перезапустится сам.</p>`;
-    } else if (u.status === 'installing') {
-      body = '<div class="upd-progress ind"><i></i></div><p class="upd-sub">Лаунчер сейчас перезапустится…</p>';
-    } else if (S.running) {
-      body = '<p class="upd-sub">Обновление скачано. Оно установится после выхода из игры.</p><div class="upd-actions"><button class="btn lg" id="updLater">Хорошо</button></div>';
-    } else {
-      body = '<p class="upd-sub">Обновление скачано, лаунчер сейчас перезапустится.</p><div class="upd-actions"><button class="btn primary lg" id="updGo">Установить сейчас</button></div>';
+    if (fresh) {
+      if (box) box.remove();
+      box = document.createElement('div'); box.id = 'updModal'; box.className = 'upd-back';
+      // каркас создаётся один раз: дальше меняется только содержимое, поэтому плашка не перерисовывается и не мигает
+      box.innerHTML = `<div class="upd-card"><div class="upd-glow"></div>
+        <img class="upd-logo" src="../assets/logo.png" alt="" />
+        <div class="upd-tag">RUBIX Launcher</div>
+        <h2 id="updHead"></h2>
+        <div id="updVer"></div>
+        <div id="updBody"></div></div>`;
+      document.body.appendChild(box);
+      box.onclick = (ev) => { if (ev.target === box && S.update.status === 'available') { S.updHidden = S.update.version; drawUpdate(); } };
     }
-    box.innerHTML = `<div class="upd-card"><div class="upd-glow"></div>
-      <img class="upd-logo" src="../assets/logo.png" alt="" />
-      <div class="upd-tag">RUBIX Launcher</div>
-      <h2>${head}</h2>
-      ${u.version ? `<div class="upd-ver"><span>${esc(u.current || '')}</span><b>→</b><span class="new">${esc(u.version)}</span></div>` : ''}
-      ${body}</div>`;
-    const go = $('#updGo', box), later = $('#updLater', box);
-    if (go) go.onclick = () => {
-      if (u.status === 'available') api.invoke('update:download');
-      else if (S.running) toast('Сначала закрой игру, потом устанавливай обновление', 'warn', 4000);
-      else api.invoke('update:install');
-    };
-    if (later) later.onclick = () => { S.updHidden = u.version; drawUpdate(); };
-    box.onclick = (ev) => { if (ev.target === box && u.status === 'available') { S.updHidden = u.version; drawUpdate(); } };
+    const pct = u.percent || 0;
+    const stat = u.total ? `${fmtB(u.transferred || 0)} из ${fmtB(u.total)} · ${fmtSpeed(u.speed || 0)}` : 'Подключаюсь…';
+    if (box.dataset.state === 'downloading' && u.status === 'downloading') {
+      // идёт загрузка: обновляем только полоску и цифры
+      $('.upd-progress i', box).style.width = pct + '%';
+      $('.upd-pct', box).textContent = pct + '%';
+      $('#updStat', box).textContent = stat;
+    } else {
+      const key = [u.status, u.version, S.running ? 1 : 0].join('|');
+      const head = u.status === 'available' ? 'Доступно обновление' : u.status === 'downloading' ? 'Скачиваю обновление' : u.status === 'installing' ? 'Устанавливаю обновление' : 'Обновление готово';
+      let body;
+      if (u.status === 'available') {
+        body = `${u.notes ? `<div class="upd-notes">${esc(u.notes)}</div>` : '<p class="upd-sub">Новая версия лаунчера уже ждёт вас. Обновление займёт меньше минуты, лаунчер перезапустится сам.</p>'}
+          <div class="upd-actions"><button class="btn primary lg" id="updGo">Обновить сейчас</button><button class="btn lg" id="updLater">Позже</button></div>`;
+      } else if (u.status === 'downloading') {
+        body = `<div class="upd-progress"><i style="width:${pct}%"></i></div><div class="upd-stat" id="updStat">${esc(stat)}</div><div class="upd-pct">${pct}%</div><p class="upd-sub">Не закрывайте лаунчер. После загрузки он перезапустится сам.</p>`;
+      } else if (u.status === 'installing') {
+        body = '<div class="upd-progress ind"><i></i></div><p class="upd-sub">Лаунчер сейчас перезапустится…</p>';
+      } else if (S.running) {
+        body = '<p class="upd-sub">Обновление скачано. Оно установится после выхода из игры.</p><div class="upd-actions"><button class="btn lg" id="updLater">Хорошо</button></div>';
+      } else {
+        body = '<p class="upd-sub">Обновление скачано, лаунчер сейчас перезапустится.</p><div class="upd-actions"><button class="btn primary lg" id="updGo">Установить сейчас</button></div>';
+      }
+      if (box.dataset.key !== key) {
+        box.dataset.key = key;
+        $('#updHead', box).textContent = head;
+        $('#updVer', box).innerHTML = u.version ? `<div class="upd-ver"><span>${esc(u.current || '')}</span><b>→</b><span class="new">${esc(u.version)}</span></div>` : '';
+        $('#updBody', box).innerHTML = body;
+        const go = $('#updGo', box), later = $('#updLater', box);
+        if (go) go.onclick = () => {
+          if (S.update.status === 'available') api.invoke('update:download');
+          else if (S.running) toast('Сначала закрой игру, потом устанавливай обновление', 'warn', 4000);
+          else api.invoke('update:install');
+        };
+        if (later) later.onclick = () => { S.updHidden = S.update.version; drawUpdate(); };
+      }
+      box.dataset.state = u.status;
+    }
   }
   const row = $('#updText');
   if (row) row.textContent = updLabel(u);

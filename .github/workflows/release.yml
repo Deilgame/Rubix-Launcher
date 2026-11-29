@@ -1,4 +1,4 @@
-# RUBIX Launcher 1.3.1
+# RUBIX Launcher 1.3.2
 # Сборка и публикация релиза: при создании тега вида v0.3.4 или вручную (вкладка Actions → Release → Run workflow)
 name: Release
 

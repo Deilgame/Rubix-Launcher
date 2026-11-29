@@ -1,4 +1,4 @@
-/* RUBIX Launcher 1.3.1 */
+/* RUBIX Launcher 1.3.2 */
 :root {
   --bg: #0c0709;
   --bg-2: #130b0e;
@@ -722,3 +722,15 @@ html.lowend .shadow, html.lowend .sv-shadow { display: none !important; }
 .inst-sum { display: inline-flex; align-items: center; flex-wrap: wrap; padding: 7px 16px; border-radius: 99px; background: var(--bg-chip); border: 1px solid var(--line); }
 .inst-more { background: var(--bg-chip); color: var(--text); }
 .inst-more:hover { background: rgba(18, 18, 30, .78); }
+
+/* ── 1.3.2: кнопка «Обновить» в шапке и статистика скачивания в плашке обновления ── */
+#updBtnBox:not(:empty) { margin-right: 10px; }
+.upd-btn { display: flex; align-items: center; gap: 9px; height: 54px; padding: 0 18px; border-radius: calc(12px * var(--rk)); border: 1px solid rgba(var(--accent-rgb), .7); background: linear-gradient(180deg, var(--accent-hi), var(--accent-2)); color: #fff; font-weight: 700; font-size: 14px; white-space: nowrap; box-shadow: 0 6px 22px rgba(var(--accent-rgb), .38); transition: filter .15s, transform .15s; animation: updBtnIn .3s ease; }
+.upd-btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
+.upd-btn:active { transform: none; }
+.upd-btn .ico { width: 18px; height: 18px; flex: none; }
+.upd-btn.busy { cursor: default; filter: saturate(.85); }
+.upd-btn.busy:hover { transform: none; filter: saturate(.85); }
+@keyframes updBtnIn { from { opacity: 0; transform: translateX(8px); } }
+.upd-stat { position: relative; margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.upd-pct { font-variant-numeric: tabular-nums; }

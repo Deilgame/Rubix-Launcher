@@ -1,4 +1,4 @@
-// RUBIX Launcher 1.3.1
+// RUBIX Launcher 1.3.2
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -1049,10 +1049,10 @@ function initUpdater() {
   updater.on('update-available', (i) => {
     let notes = typeof i.releaseNotes === 'string' ? i.releaseNotes : Array.isArray(i.releaseNotes) ? i.releaseNotes.map((n) => n && n.note).filter(Boolean).join('\n') : '';
     notes = notes.replace(/<br\s*\/?>|<\/(p|li|h\d)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim().slice(0, 700);
-    setUpdate({ status: 'available', version: i.version, current: app.getVersion(), notes, percent: 0 });
+    setUpdate({ status: 'available', version: i.version, current: app.getVersion(), notes, percent: 0, transferred: 0, total: 0, speed: 0 });
   });
   updater.on('update-not-available', () => setUpdate({ status: 'latest' }));
-  updater.on('download-progress', (p) => setUpdate({ status: 'downloading', percent: Math.round(p.percent) }));
+  updater.on('download-progress', (p) => setUpdate({ status: 'downloading', percent: Math.round(p.percent), transferred: p.transferred || 0, total: p.total || 0, speed: p.bytesPerSecond || 0 }));
   updater.on('update-downloaded', (i) => { setUpdate({ status: 'ready', version: (i && i.version) || updateInfo.version }); scheduleInstall(); });
   updater.on('error', (e) => { if (!updChecking) setUpdate({ status: 'error', error: errText(e) }); });
 }
@@ -1060,7 +1060,7 @@ ipcMain.handle('update:state', () => updateInfo);
 ipcMain.handle('update:check', () => runUpdateCheck());
 ipcMain.handle('update:download', async () => { // оставлено для совместимости: обычно скачивание уже идёт само
   if (updater && updateInfo.status === 'available') {
-    setUpdate({ status: 'downloading', percent: 0 });
+    setUpdate({ status: 'downloading', percent: 0, transferred: 0, total: 0, speed: 0 });
     try { await updater.downloadUpdate(); } catch (e) { setUpdate({ status: 'error', error: errText(e) }); }
   }
   return updateInfo;
