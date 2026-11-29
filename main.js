@@ -1,4 +1,4 @@
-// RUBIX Launcher 1.3.2
+// RUBIX Launcher 1.3.3
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -70,7 +70,19 @@ let settings = { ...DEFAULTS };
 try {
   settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) };
 } catch {}
-const saveSettings = () => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
+// ── Сохранённые аккаунты: активный лежит в settings.account, все добавленные ещё и в settings.accounts ──
+// Токены (refresh у Microsoft, accessToken у Ely.by) хранятся в списке целиком, поэтому переключаться можно без повторного входа.
+const accId = (a) => `${a.type || 'microsoft'}:${a.uuid}`;
+function syncAccounts() {
+  if (!Array.isArray(settings.accounts)) settings.accounts = [];
+  const a = settings.account;
+  if (!a || !a.uuid) return;
+  const rec = { ...a, type: a.type || 'microsoft' };
+  const i = settings.accounts.findIndex((x) => accId(x) === accId(rec));
+  if (i >= 0) settings.accounts[i] = rec; else settings.accounts.push(rec);
+}
+const saveSettings = () => { syncAccounts(); fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2)); };
+syncAccounts(); // аккаунт, с которым лаунчер уже был, попадает в список сам
 
 // ───────────────────────── Утилиты ─────────────────────────
 let win;
@@ -216,7 +228,8 @@ ipcMain.handle('app:info', () => ({
 }));
 
 // ───────────────────────── Настройки (IPC) ─────────────────────────
-ipcMain.handle('settings:get', () => ({ ...settings, discordReady: !!discordId(), account: settings.account ? { type: settings.account.type || 'microsoft', name: settings.account.name, uuid: settings.account.uuid } : null }));
+const pubAcc = (a) => ({ id: accId(a), type: a.type || 'microsoft', name: a.name, uuid: a.uuid });
+ipcMain.handle('settings:get', () => ({ ...settings, discordReady: !!discordId(), account: settings.account ? { type: settings.account.type || 'microsoft', name: settings.account.name, uuid: settings.account.uuid } : null, accounts: (settings.accounts || []).map(pubAcc) }));
 ipcMain.handle('settings:set', (_e, patch) => {
   const allowed = ['theme', 'font', 'radius', 'lowEnd', 'setupDone', 'ram', 'javaPath', 'curseforgeKey', 'minimizeOnLaunch', 'showSnapshots', 'selection', 'gpu', 'jvmArgs', 'optimizedGC', 'autoJvm', 'bgDim', 'bgBlur', 'discordRpc', 'discordClientId', 'pins', 'instSort'];
   for (const k of allowed) if (k in patch) settings[k] = patch[k];
@@ -696,18 +709,30 @@ function makeAuth() {
   if (AZURE_CLIENT_ID) return new Auth({ client_id: AZURE_CLIENT_ID, redirect: AZURE_REDIRECT, prompt: 'select_account' });
   return new Auth('select_account');
 }
-let session = null; // { mc, at }
+// Сессии Microsoft по аккаунтам: { mc, at }. Обновление входа — это запрос к серверам Mojang с ограничением частоты (ошибка 429),
+// поэтому: сессия кэшируется на час, одновременные обновления сливаются в одно, а после неудачи фоновые попытки ставятся на паузу.
+const msSessions = new Map();
+const msCooldown = new Map(); // id → до какого времени не пробуем обновлять в фоне
+const msInflight = new Map(); // id → уже идущее обновление
+let msRateLimited = 0;        // когда последний раз получили 429
 
 async function loginInteractive() {
   const xbox = await makeAuth().launch('electron');
   return finishLogin(xbox);
 }
-async function finishLogin(xbox) {
+async function finishLogin(xbox, { background = false } = {}) {
   const mc = await xbox.getMinecraft();
   const m = mc.mclc();
-  settings.account = { type: 'microsoft', refresh: xbox.save(), name: m.name, uuid: m.uuid };
+  const rec = { type: 'microsoft', refresh: xbox.save(), name: m.name, uuid: m.uuid };
+  const rid = accId(rec);
+  const list = settings.accounts || [];
+  if (background && settings.account && accId(settings.account) !== rid && list.some((x) => accId(x) === rid)) {
+    // пока шло фоновое обновление, пользователь переключился на другой аккаунт: обновляем только запись в списке
+    list[list.findIndex((x) => accId(x) === rid)] = rec;
+  } else settings.account = rec;
   saveSettings();
-  session = { mc: m, at: Date.now() };
+  msSessions.set(rid, { mc: m, at: Date.now() });
+  msCooldown.delete(rid);
   return m;
 }
 // Без окна входа: только сессия в памяти или refresh-токен. Нужен для фоновой синхронизации скина.
@@ -731,25 +756,40 @@ ipcMain.handle('auth:offline', (_e, { name } = {}) => {
   name = String(name || '').trim();
   if (!OFFLINE_NAME.test(name)) return { ok: false, error: 'Ник: от 3 до 16 символов, только латинские буквы, цифры и _.' };
   settings.account = { type: 'offline', name, uuid: offlineUuid(name) };
-  session = null;
   saveSettings();
   return { ok: true, account: { type: 'offline', name, uuid: settings.account.uuid } };
 });
-async function getMcSilent() {
-  if (isEly() || isOffline()) return null;
-  if (session && Date.now() - session.at < 60 * 60 * 1000) return session.mc;
-  if (settings.account && settings.account.refresh) {
+async function getMcSilent({ force = false } = {}) {
+  if (isEly() || isOffline() || !settings.account) return null;
+  const id = accId(settings.account);
+  const cached = msSessions.get(id);
+  if (cached && Date.now() - cached.at < 60 * 60 * 1000) return cached.mc;
+  const refresh = settings.account.refresh;
+  if (!refresh) return null;
+  if (!force && (msCooldown.get(id) || 0) > Date.now()) return null; // недавно не вышло: фоновые задачи не долбят сервер
+  if (msInflight.has(id)) return msInflight.get(id);
+  const p = (async () => {
     try {
-      return await finishLogin(await makeAuth().refresh(settings.account.refresh));
+      return await finishLogin(await makeAuth().refresh(refresh), { background: true });
     } catch (e) {
-      console.warn('refresh failed', e);
-    }
-  }
-  return null;
+      const status = e && e.response && e.response.status;
+      if (status === 429) msRateLimited = Date.now();
+      msCooldown.set(id, Date.now() + (status === 429 ? 5 * 60 * 1000 : 60 * 1000));
+      console.warn('refresh failed', status || (e && e.ts) || e);
+      return null;
+    } finally { msInflight.delete(id); }
+  })();
+  msInflight.set(id, p);
+  return p;
 }
 async function getMc() {
   if (isEly() || isOffline()) throw new Error('Для этого действия нужен лицензионный аккаунт Microsoft.');
-  return (await getMcSilent()) || loginInteractive();
+  const startedAt = Date.now();
+  const m = await getMcSilent({ force: true }); // запуск игры — явное действие, пауза его не касается
+  if (m) return m;
+  // сервер Mojang ограничил число входов: окно входа тут не поможет (оно упрётся в тот же лимит), просим подождать
+  if (msRateLimited >= startedAt) throw new Error('Серверы Mojang временно ограничили число входов (ошибка 429). Подожди несколько минут и запусти игру снова.');
+  return loginInteractive();
 }
 ipcMain.handle('auth:login', async () => {
   try {
@@ -759,12 +799,38 @@ ipcMain.handle('auth:login', async () => {
     return { ok: false, error: String(e && e.message ? e.message : e) };
   }
 });
-ipcMain.handle('auth:logout', () => {
-  if (isEly() && settings.account.ely) elyPost('/auth/invalidate', { accessToken: settings.account.ely.accessToken, clientToken: settings.account.ely.clientToken }).catch(() => {});
-  settings.account = null;
-  session = null;
+// Убирает аккаунт из списка (у Ely.by ещё и гасит токен). Если он был активным, лаунчер остаётся без аккаунта.
+function removeAccount(id) {
+  const list = settings.accounts || [];
+  const i = list.findIndex((x) => accId(x) === id);
+  if (i < 0) return false;
+  const a = list[i];
+  if (a.type === 'elyby' && a.ely) elyPost('/auth/invalidate', { accessToken: a.ely.accessToken, clientToken: a.ely.clientToken }).catch(() => {});
+  list.splice(i, 1);
+  msSessions.delete(id); msCooldown.delete(id);
+  if (settings.account && accId(settings.account) === id) settings.account = null;
   saveSettings();
   return true;
+}
+ipcMain.handle('auth:logout', () => {
+  if (settings.account) removeAccount(accId(settings.account));
+  else { settings.account = null; saveSettings(); }
+  return true;
+});
+ipcMain.handle('accounts:list', () => {
+  syncAccounts();
+  return { active: settings.account ? accId(settings.account) : null, list: (settings.accounts || []).map(pubAcc) };
+});
+ipcMain.handle('accounts:switch', (_e, { id } = {}) => {
+  const a = (settings.accounts || []).find((x) => accId(x) === id);
+  if (!a) return { ok: false, error: 'Аккаунт не найден' };
+  settings.account = { ...a };
+  saveSettings();
+  return { ok: true, account: { type: a.type || 'microsoft', name: a.name, uuid: a.uuid } };
+});
+ipcMain.handle('accounts:remove', (_e, { id } = {}) => {
+  if (!removeAccount(id)) return { ok: false, error: 'Аккаунт не найден' };
+  return { ok: true, active: settings.account ? accId(settings.account) : null, account: settings.account ? { type: settings.account.type || 'microsoft', name: settings.account.name, uuid: settings.account.uuid } : null };
 });
 
 // ───────────────────────── Авторизация Ely.by ─────────────────────────
@@ -806,7 +872,6 @@ ipcMain.handle('auth:ely', async (_e, { username, password, totp }) => {
     if (!prof) return { ok: false, error: 'На аккаунте Ely.by нет игрового профиля.' };
     settings.account = { type: 'elyby', name: prof.name, uuid: prof.id, ely: { accessToken: j.accessToken, clientToken: j.clientToken || clientToken } };
     saveSettings();
-    session = null;
     return { ok: true, account: { type: 'elyby', name: prof.name, uuid: prof.id } };
   } catch (e) {
     return { ok: false, error: /timeout|fetch failed/i.test(String(e.message || e)) ? 'Нет связи с Ely.by. Проверь интернет.' : String(e && e.message ? e.message : e) };

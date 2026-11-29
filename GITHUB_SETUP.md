@@ -1,4 +1,4 @@
-<!-- RUBIX Launcher 1.3.2 -->
+<!-- RUBIX Launcher 1.3.3 -->
 # Как залить RUBIX на GitHub и включить автообновления
 
 Лаунчер проверяет обновления сам: при запуске и раз в 4 часа. Если на GitHub вышла новая версия, сверху появится
@@ -55,7 +55,7 @@ git push --follow-tags
 
 ```powershell
 git add .
-git commit -m "v1.3.2"
+git commit -m "v1.3.3"
 git push
 ```
 

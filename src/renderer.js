@@ -1,4 +1,4 @@
-// RUBIX Launcher 1.3.2
+// RUBIX Launcher 1.3.3
 'use strict';
 const api = window.rubix;
 const $ = (s, r = document) => r.querySelector(s);
@@ -540,7 +540,7 @@ function renderAccount() {
   const box = $('#account');
   if (!a) {
     box.innerHTML = `<button class="login-btn" id="loginBtn">Войти</button>`;
-    $('#loginBtn').onclick = login;
+    $('#loginBtn').onclick = openAccounts;
     return;
   }
   const ely = a.type === 'elyby';
@@ -555,7 +555,7 @@ function renderAccount() {
   if ($('#accImg')) $('#accImg').addEventListener('error', (e) => { e.target.src = '../assets/avatar.png'; }, { once: true });
   $('#accBtn').onclick = async (e) => {
     const v = await menuAt(e.currentTarget, `<div class="it-note">${ACC_KIND[a.type] || 'Microsoft'}</div><button class="it" data-v="switch"><i data-icon="user"></i>Сменить аккаунт</button><button class="it" data-v="out"><i data-icon="logout"></i>Выйти</button>`, { align: 'right' });
-    if (v === 'switch') login();
+    if (v === 'switch') openAccounts();
     if (v === 'out') { await api.invoke('auth:logout'); S.settings.account = null; renderAccount(); toast('Вы вышли из аккаунта', 'ok'); }
   };
 }
@@ -643,6 +643,77 @@ async function loginEly() {
       };
       go.onclick = submit;
       [user, pass, totp].forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); }));
+    });
+  });
+}
+// Аватар для строки в списке аккаунтов (как в шапке: у Ely.by голова из скина, у офлайна стандартная)
+function accAvatar(a) {
+  if (a.type === 'offline') return `<img class="acc-ava" src="../assets/avatar.png" alt="" />`;
+  if (a.type === 'elyby') return `<span class="acc-head" style="--s:36px;--skin:url('https://skinsystem.ely.by/skins/${encodeURIComponent(a.name)}.png')"><i></i></span>`;
+  return `<img class="acc-ava" src="https://mc-heads.net/avatar/${esc(a.uuid)}/64" alt="" />`;
+}
+// «Сменить аккаунт»: сохранённые аккаунты и кнопка «Добавить». Переключение не требует нового входа.
+async function openAccounts() {
+  const first = await api.invoke('accounts:list');
+  if (!first.list.length) return login();
+  return new Promise((resolve) => {
+    openOverlay((ov, close) => {
+      const bg = document.createElement('div');
+      bg.className = 'modal-bg';
+      bg.innerHTML = `<div class="modal acc-modal"><h3>Аккаунты</h3><p>Выбери аккаунт, на который переключиться. Входить заново не придётся.</p>
+        <div class="acc-list" id="accList"></div>
+        <div class="foot"><button class="btn primary" id="accAdd">${icon('plus')}Добавить аккаунт</button><i class="grow"></i><button class="btn" data-x>Закрыть</button></div></div>`;
+      ov.appendChild(bg);
+      const list = $('#accList', bg);
+      let cur = first, done = false;
+      const finish = (v) => { if (done) return; done = true; close(); resolve(v); };
+      const draw = () => {
+        list.innerHTML = cur.list.map((a) => `<div class="acc-row ${a.id === cur.active ? 'on' : ''}" data-id="${esc(a.id)}" tabindex="0" role="button">
+          ${accAvatar(a)}
+          <div class="acc-t"><b>${esc(a.name)}</b><span>${ACC_KIND[a.type] || 'Microsoft'}</span></div>
+          ${a.id === cur.active ? '<i class="tag">Сейчас</i>' : ''}
+          <button class="acc-del" data-del title="Удалить из списка" aria-label="Удалить из списка">${icon('close')}</button>
+        </div>`).join('');
+        $$('.acc-ava', list).forEach((img) => img.addEventListener('error', () => { img.src = '../assets/avatar.png'; }, { once: true }));
+      };
+      draw();
+      const pick = async (id) => {
+        if (id === cur.active) return finish(true);
+        const r = await api.invoke('accounts:switch', { id });
+        if (!r.ok) return toast(r.error || 'Не удалось переключиться', 'error', 5000);
+        S.settings.account = r.account; renderAccount();
+        if ($('#setLogin, #setLogout')) renderSettings();
+        toast('Аккаунт: ' + r.account.name, 'ok');
+        syncSkin({ force: true });
+        finish(true);
+      };
+      list.addEventListener('click', async (e) => {
+        const row = e.target.closest('.acc-row');
+        if (!row) return;
+        e.stopPropagation();
+        if (e.target.closest('[data-del]')) {
+          const b = e.target.closest('[data-del]');
+          // Microsoft и Ely.by потом придётся вводить заново, поэтому просим подтвердить вторым нажатием
+          if (!b.dataset.sure) {
+            b.dataset.sure = '1'; b.classList.add('sure'); b.textContent = 'Точно удалить?';
+            setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.classList.remove('sure'); b.innerHTML = icon('close'); paintIcons(b); } }, 3000);
+            return;
+          }
+          const r = await api.invoke('accounts:remove', { id: row.dataset.id });
+          if (!r.ok) return toast(r.error || 'Не удалось удалить', 'error', 5000);
+          S.settings.account = r.account; renderAccount();
+          if ($('#setLogin, #setLogout')) renderSettings();
+          cur = await api.invoke('accounts:list');
+          toast('Аккаунт удалён из списка', 'ok', 2500);
+          if (!cur.list.length) return finish(false);
+          return draw(), paintIcons(bg);
+        }
+        pick(row.dataset.id);
+      });
+      list.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList.contains('acc-row')) pick(e.target.dataset.id); });
+      $('#accAdd', bg).onclick = async () => { finish(false); await login(); if ($('#setLogin, #setLogout')) renderSettings(); };
+      bg.addEventListener('click', (e) => { if (e.target === bg || e.target.closest('[data-x]')) finish(false); });
+      paintIcons(bg);
     });
   });
 }
@@ -2026,7 +2097,7 @@ function renderSettings() {
   };
   if ($('#cfKey')) $('#cfKey').onchange = (e) => { const k = e.target.value.trim().replace(/^x-api-key:\s*/i, '').replace(/^["']+|["']+$/g, '').trim(); e.target.value = k; save({ curseforgeKey: k }); toast('Ключ сохранён', 'ok', 2000); };
   if ($('#cfOpen')) $('#cfOpen').onclick = () => api.invoke('shell:openUrl', 'https://console.curseforge.com/');
-  if ($('#setLogin')) $('#setLogin').onclick = async () => { if (await login()) renderSettings(); };
+  if ($('#setLogin')) $('#setLogin').onclick = async () => { await openAccounts(); renderSettings(); };
   if ($('#setLogout')) $('#setLogout').onclick = async () => { await api.invoke('auth:logout'); S.settings.account = null; renderAccount(); renderSettings(); };
 }
 
