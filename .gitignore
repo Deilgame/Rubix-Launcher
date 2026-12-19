@@ -1,0 +1,7 @@
+# RUBIX Launcher 1.4.1
+node_modules/
+dist/
+*.log
+.env
+.DS_Store
+Thumbs.db
